@@ -1,0 +1,24 @@
+{
+  "name": "@canonflow/ux-assay",
+  "version": "0.1.0",
+  "description": "Deterministic behavioral UX, statechart, token, multi-form-factor, and A2UI v1.0 contract verifier for CanonFlow",
+  "license": "Apache-2.0",
+  "private": false,
+  "type": "module",
+  "bin": {
+    "ux-assay": "./dist/src/boundary/cli.js"
+  },
+  "engines": {
+    "node": ">=20.20.2"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "npm run build && node --test dist/tests/ux-assay.test.js",
+    "verify": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.7.3"
+  }
+}

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UXAssay Workbench · CanonFlow Behavioral UX &amp; A2UI Verifier</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div>
+        <p class="eyebrow">CanonFlow-Assay · ASSAY-COMMON-v1</p>
+        <h1 class="site-title">UXAssay Workbench <span lang="ta">· நடத்தை சரிபார்ப்பு</span></h1>
+      </div>
+      <div class="controls-row">
+        <div class="field-inline">
+          <label for="specimen-select">Specimen</label>
+          <select id="specimen-select">
+            <option value="compliant">Compliant Multi-Surface + A2UI v1.0 (Pass)</option>
+            <option value="offender">Chat-Note Console Offender (Fail · 5 Violations)</option>
+          </select>
+        </div>
+        <div class="field-inline">
+          <label for="surface-select">Form factor</label>
+          <select id="surface-select">
+            <option value="mobile">Mobile (&lt;600px · Bottom Nav)</option>
+            <option value="tablet">Tablet (600–1023px · Rail + 2-Pane)</option>
+            <option value="web">Web Desktop (&gt;=1024px · Split Workspace)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="workspace" tabindex="-1">
+    <section class="panel" aria-labelledby="verdict-heading">
+      <h2 id="verdict-heading">Observed UX Verdict &amp; Scope</h2>
+      <p id="verdict-badge" class="status-pill">Pass · Authoritative Static &amp; Command Scope</p>
+      <p id="verdict-summary" class="lead-copy">
+        Bundled demonstration specimen. Browser preview inspects inert contract data; run ux-assay verify for an authoritative CLI receipt.
+      </p>
+      <dl class="meta-grid">
+        <div class="meta-item">
+          <dt>Epistemic law</dt>
+          <dd><code>Authority &lt;= Evidence &lt;= Observed Scope</code></dd>
+        </div>
+        <div class="meta-item">
+          <dt>Rule families</dt>
+          <dd>21 rules (Flows, 8-State Edge, Tokens, Load, A2UI v1.0, Source)</dd>
+        </div>
+        <div class="meta-item">
+          <dt>Active layout grammar</dt>
+          <dd id="active-layout-desc">Responsive split workspace with keyboard focus and hover states.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="panel" aria-labelledby="findings-heading">
+      <h2 id="findings-heading">Evaluated Rule Outcomes &amp; A2UI v1.0 Surface</h2>
+      <ul id="findings-list" class="findings-list">
+        <li class="finding-item">Loading bundled UXAssay specimen outcomes…</li>
+      </ul>
+      <div class="action-bar">
+        <button type="button" id="download-receipt-btn" class="primary-btn">
+          Download Specimen Receipt JSON
+        </button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

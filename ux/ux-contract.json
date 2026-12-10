@@ -1,0 +1,156 @@
+{
+  "schemaVersion": "ux-assay-contract/1.0",
+  "product": "ux-assay-workbench",
+  "baselineDesignRevision": "0.1.0",
+  "pinnedReviewDate": "2026-12-10",
+  "formFactors": ["mobile", "tablet", "web"],
+  "locales": ["en-IN", "ta-IN"],
+  "mobileBottomNavCount": 3,
+  "budgets": {
+    "primaryActionsMax": 1,
+    "decisionsPerScreenMax": 2,
+    "formFieldsMax": 4,
+    "mobileBottomNavMax": 5,
+    "tapsToFirstValueMax": 2,
+    "screensToFirstValueMax": 1,
+    "targetMinPx": 24,
+    "targetRecommendedPx": 48,
+    "tamilLineHeightMin": 1.65,
+    "jsBundleKbMax": 200
+  },
+  "tokens": {
+    "light": {
+      "canvas": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "text": "#0F172A",
+      "textSecondary": "#475569",
+      "action": "#1D4ED8",
+      "actionText": "#FFFFFF",
+      "focus": "#1D4ED8",
+      "outline": "#64748B"
+    },
+    "dark": {
+      "canvas": "#0F172A",
+      "surface": "#1E293B",
+      "text": "#F1F5F9",
+      "textSecondary": "#CBD5E1",
+      "action": "#7DD3FC",
+      "actionText": "#0F172A",
+      "focus": "#7DD3FC",
+      "outline": "#94A3B8"
+    },
+    "pairs": [
+      { "id": "body-on-surface", "foregroundKey": "text", "backgroundKey": "surface", "usage": "body-text" },
+      { "id": "secondary-on-surface", "foregroundKey": "textSecondary", "backgroundKey": "surface", "usage": "body-text" },
+      { "id": "cta-button", "foregroundKey": "actionText", "backgroundKey": "action", "usage": "ui-control" },
+      { "id": "focus-ring", "foregroundKey": "focus", "backgroundKey": "surface", "usage": "focus-ring" }
+    ],
+    "typography": [
+      { "role": "body", "fontFamily": "Inter, Noto Sans Tamil", "fontSizeRem": 1.0, "lineHeightRatio": 1.65, "scripts": ["Latin", "Tamil"] },
+      { "role": "heading", "fontFamily": "Inter, Noto Sans Tamil", "fontSizeRem": 1.25, "lineHeightRatio": 1.4, "scripts": ["Latin"] }
+    ],
+    "zStrata": [
+      { "name": "base", "zIndex": 0 },
+      { "name": "sticky", "zIndex": 100 },
+      { "name": "modal", "zIndex": 800 },
+      { "name": "skip", "zIndex": 1200 }
+    ],
+    "allowStackedModals": false,
+    "reducedMotionFallback": true
+  },
+  "flows": [
+    {
+      "id": "workbench-inspection",
+      "title": "Inspect UX Specimen and Download Preview Receipt",
+      "initial": "loading_specimen",
+      "firstValueState": "inspecting_verdict",
+      "states": [
+        {
+          "id": "loading_specimen",
+          "kind": "async",
+          "screenId": "workbench",
+          "timeoutMs": 2000,
+          "onFailure": "degraded_default",
+          "resumable": false,
+          "transitions": [
+            { "event": "hydrated", "target": "inspecting_verdict", "isUserTap": false, "preservesDraft": true }
+          ]
+        },
+        {
+          "id": "inspecting_verdict",
+          "kind": "sync",
+          "screenId": "workbench",
+          "timeoutMs": null,
+          "onFailure": null,
+          "resumable": true,
+          "transitions": [
+            { "event": "export_preview", "target": "preview_downloaded", "isUserTap": true, "preservesDraft": true }
+          ]
+        },
+        {
+          "id": "degraded_default",
+          "kind": "error",
+          "screenId": "workbench",
+          "timeoutMs": null,
+          "onFailure": null,
+          "resumable": true,
+          "transitions": [
+            { "event": "use_bundled_default", "target": "inspecting_verdict", "isUserTap": false, "preservesDraft": true }
+          ]
+        },
+        {
+          "id": "preview_downloaded",
+          "kind": "terminal",
+          "screenId": "workbench",
+          "timeoutMs": null,
+          "onFailure": null,
+          "resumable": true,
+          "transitions": []
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "workbench",
+      "title": "UXAssay Specimen Workbench",
+      "layouts": {
+        "mobile": "single-column stacked cards + 48px touch controls",
+        "tablet": "header flex bar + 2-column metadata grid (>=600px)",
+        "web": "two-pane verdict and rule-outcomes split workspace (>=1024px)"
+      },
+      "primaryActions": 1,
+      "decisions": 2,
+      "formFields": 2,
+      "manualInputFieldIds": ["specimen", "surface"],
+      "prefilledFieldIds": ["specimen", "surface"],
+      "touchTargetPx": 48,
+      "focusNotObscured": true,
+      "allowsAuthPaste": true,
+      "states": {
+        "firstRunEmpty": { "kind": "supported", "summary": "Defaults to compliant multi-surface specimen with immediate rule list", "preservesDraft": true, "errorClass": null },
+        "loading": { "kind": "supported", "summary": "Static HTML pre-renders status heading with zero layout shift", "preservesDraft": true, "errorClass": null },
+        "partialStale": { "kind": "supported", "summary": "Restores last selected specimen from localStorage with preview disclaimer", "preservesDraft": true, "errorClass": null },
+        "userError": { "kind": "supported", "summary": "Closed select controls constrain inputs to valid specimens; state preserved", "preservesDraft": true, "errorClass": "user-fixable" },
+        "systemError": { "kind": "supported", "summary": "If localStorage is blocked, falls back cleanly to in-memory specimen state", "preservesDraft": true, "errorClass": "degraded" },
+        "offline": { "kind": "supported", "summary": "100% self-contained local HTML/CSS/JS; operates identically offline", "preservesDraft": true, "errorClass": null },
+        "authPermission": { "kind": "na", "reason": "Local offline inspection workbench requires no authentication" },
+        "extremeContent": { "kind": "supported", "summary": "Wraps long SHA-256 digests and Tamil headings cleanly at 320px and 200% zoom", "preservesDraft": true, "errorClass": null }
+      }
+    }
+  ],
+  "a2ui": {
+    "catalog": {
+      "catalogId": "urn:canonflow:a2ui:uxassay-workbench:1",
+      "protocolVersion": "1.0",
+      "components": [
+        { "name": "Card", "interactive": false, "requiresAccessibleLabel": false, "minTargetPx": 0, "allowsRawHtmlOrScript": false },
+        { "name": "Column", "interactive": false, "requiresAccessibleLabel": false, "minTargetPx": 0, "allowsRawHtmlOrScript": false },
+        { "name": "Text", "interactive": false, "requiresAccessibleLabel": false, "minTargetPx": 0, "allowsRawHtmlOrScript": false },
+        { "name": "Button", "interactive": true, "requiresAccessibleLabel": true, "minTargetPx": 48, "allowsRawHtmlOrScript": false }
+      ]
+    },
+    "streams": []
+  },
+  "waivers": []
+}

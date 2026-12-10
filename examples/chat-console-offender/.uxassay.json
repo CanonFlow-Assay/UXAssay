@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "ux-assay-policy/1.0",
+  "policyId": "cff-ux-strict",
+  "contractPath": "ux-contract.json",
+  "composeGlobs": [],
+  "webHtmlGlobs": [],
+  "webCssGlobs": [],
+  "webScriptGlobs": [],
+  "a2uiGlobs": [],
+  "requiredCommands": [],
+  "requireEmpiricalReleaseSignoff": false,
+  "requiredEmpiricalKinds": []
+}

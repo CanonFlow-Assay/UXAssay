@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "ux-assay-policy/1.0",
+  "policyId": "cff-ux-strict",
+  "contractPath": "ux/ux-contract.json",
+  "composeGlobs": [],
+  "webHtmlGlobs": ["playground/*.html"],
+  "webCssGlobs": ["playground/*.css"],
+  "webScriptGlobs": ["playground/*.js"],
+  "a2uiGlobs": ["a2ui/*.a2ui.json"],
+  "requiredCommands": [
+    {
+      "id": "css-assay-playground",
+      "argv": [
+        "/home/arun/Developer/CanonFlow-Assay/CssAssay/target/release/cssassay",
+        "check",
+        "playground"
+      ]
+    }
+  ],
+  "requireEmpiricalReleaseSignoff": false,
+  "requiredEmpiricalKinds": []
+}

@@ -1,0 +1,41 @@
+[
+  {
+    "version": "1.0",
+    "createSurface": {
+      "surfaceId": "ux-verdict-brief",
+      "catalogId": "urn:canonflow:a2ui:uxassay-workbench:1",
+      "rootId": "root"
+    }
+  },
+  {
+    "version": "1.0",
+    "updateComponents": {
+      "surfaceId": "ux-verdict-brief",
+      "components": [
+        { "id": "root", "component": "Card", "child": "body" },
+        { "id": "body", "component": "Column", "children": ["verdict", "scope", "cta"] },
+        { "id": "verdict", "component": "Text", "text": { "@path": "/verdictLabel" } },
+        { "id": "scope", "component": "Text", "text": { "@path": "/scopeSummary" } },
+        {
+          "id": "cta",
+          "component": "Button",
+          "variant": "primary",
+          "accessibleLabel": "Inspect UXAssay receipt JSON",
+          "label": { "@path": "/actionLabel" }
+        }
+      ]
+    }
+  },
+  {
+    "version": "1.0",
+    "updateDataModel": {
+      "surfaceId": "ux-verdict-brief",
+      "path": "/",
+      "value": {
+        "verdictLabel": "Pass · 21/21 UXAssay Rules Satisfied",
+        "scopeSummary": "Mobile, Tablet, Web & A2UI v1.0 surface verified offline",
+        "actionLabel": "View Receipt"
+      }
+    }
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "ts-assay-policy/0.1",
+  "profile": "new",
+  "domainGlobs": [
+    "src/domain/*.ts"
+  ],
+  "boundaryGlobs": [
+    "src/boundary/*.ts",
+    "tests/*.ts"
+  ],
+  "excludedGlobs": [],
+  "requiredCommands": [
+    "npm run typecheck",
+    "npm test"
+  ],
+  "escapeHatches": {
+    "assertions": "forbid",
+    "nonNullAssertions": "forbid",
+    "directives": "forbid"
+  },
+  "discriminantFields": [
+    "kind",
+    "type"
+  ],
+  "transportTypeNames": [
+    "RawJsonPayload"
+  ]
+}

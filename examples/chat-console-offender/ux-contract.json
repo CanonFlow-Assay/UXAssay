@@ -1,0 +1,124 @@
+{
+  "schemaVersion": "ux-assay-contract/1.0",
+  "product": "chat-note-html-console-offender",
+  "baselineDesignRevision": "0.1.0",
+  "pinnedReviewDate": "2026-12-10",
+  "formFactors": ["mobile", "tablet", "web"],
+  "locales": ["en-IN", "ta-IN"],
+  "mobileBottomNavCount": 8,
+  "budgets": {
+    "primaryActionsMax": 1,
+    "decisionsPerScreenMax": 1,
+    "formFieldsMax": 5,
+    "mobileBottomNavMax": 4,
+    "tapsToFirstValueMax": 3,
+    "screensToFirstValueMax": 2,
+    "targetMinPx": 24,
+    "targetRecommendedPx": 48,
+    "tamilLineHeightMin": 1.6,
+    "jsBundleKbMax": 200
+  },
+  "tokens": {
+    "light": { "panel": "#0F1830", "faint": "#5E6E92" },
+    "dark": { "panel": "#0F1830", "faint": "#5E6E92" },
+    "pairs": [
+      { "id": "faint-on-panel", "foregroundKey": "faint", "backgroundKey": "panel", "usage": "body-text" }
+    ],
+    "typography": [
+      { "role": "body-tamil", "fontFamily": "Noto Sans Tamil", "fontSizeRem": 0.9, "lineHeightRatio": 1.55, "scripts": ["Tamil"] }
+    ],
+    "zStrata": [
+      { "name": "base", "zIndex": 0 },
+      { "name": "broken", "zIndex": 0 }
+    ],
+    "allowStackedModals": true,
+    "reducedMotionFallback": true
+  },
+  "flows": [
+    {
+      "id": "broken-flow",
+      "title": "Offender Flow",
+      "initial": "loading",
+      "firstValueState": "done",
+      "states": [
+        {
+          "id": "loading",
+          "kind": "async",
+          "screenId": "console",
+          "timeoutMs": null,
+          "onFailure": null,
+          "resumable": false,
+          "transitions": []
+        },
+        {
+          "id": "done",
+          "kind": "terminal",
+          "screenId": "console",
+          "timeoutMs": null,
+          "onFailure": null,
+          "resumable": false,
+          "transitions": []
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "console",
+      "title": "Console",
+      "layouts": { "mobile": "same", "tablet": "same", "web": "same" },
+      "primaryActions": 3,
+      "decisions": 6,
+      "formFields": 8,
+      "manualInputFieldIds": [],
+      "prefilledFieldIds": [],
+      "touchTargetPx": 28,
+      "focusNotObscured": false,
+      "allowsAuthPaste": false,
+      "states": {
+        "firstRunEmpty": { "kind": "supported", "summary": "ok text", "preservesDraft": true, "errorClass": null },
+        "loading": { "kind": "supported", "summary": "", "preservesDraft": true, "errorClass": null },
+        "partialStale": { "kind": "supported", "summary": "stale view", "preservesDraft": true, "errorClass": null },
+        "userError": { "kind": "supported", "summary": "HTTP 500 StackTrace", "preservesDraft": false, "errorClass": null },
+        "systemError": { "kind": "supported", "summary": "StackTrace crash", "preservesDraft": false, "errorClass": null },
+        "offline": { "kind": "supported", "summary": "offline banner", "preservesDraft": false, "errorClass": null },
+        "authPermission": { "kind": "na", "reason": "none" },
+        "extremeContent": { "kind": "supported", "summary": "clips text", "preservesDraft": true, "errorClass": null }
+      }
+    },
+    {
+      "id": "orphan_screen",
+      "title": "Orphan Screen",
+      "layouts": { "mobile": "a", "tablet": "b", "web": "c" },
+      "primaryActions": 1,
+      "decisions": 1,
+      "formFields": 1,
+      "manualInputFieldIds": [],
+      "prefilledFieldIds": [],
+      "touchTargetPx": 48,
+      "focusNotObscured": true,
+      "allowsAuthPaste": true,
+      "states": {
+        "firstRunEmpty": { "kind": "na", "reason": "unused" },
+        "loading": { "kind": "na", "reason": "unused" },
+        "partialStale": { "kind": "na", "reason": "unused" },
+        "userError": { "kind": "na", "reason": "unused" },
+        "systemError": { "kind": "na", "reason": "unused" },
+        "offline": { "kind": "na", "reason": "unused" },
+        "authPermission": { "kind": "na", "reason": "unused" },
+        "extremeContent": { "kind": "na", "reason": "unused" }
+      }
+    }
+  ],
+  "a2ui": {
+    "catalog": {
+      "catalogId": "bad-id",
+      "protocolVersion": "0.9",
+      "components": [
+        { "name": "UnsafeHtml", "interactive": true, "requiresAccessibleLabel": false, "minTargetPx": 16, "allowsRawHtmlOrScript": true }
+      ]
+    },
+    "streams": []
+  },
+  "waivers": []
+}
