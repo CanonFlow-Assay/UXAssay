@@ -1,11 +1,12 @@
 {
+  "$schema": "../schemas/contract.schema.json",
   "schemaVersion": "ux-assay-contract/1.0",
   "product": "ux-assay-workbench",
   "baselineDesignRevision": "0.1.0",
   "pinnedReviewDate": "2026-12-10",
   "formFactors": ["mobile", "tablet", "web"],
   "locales": ["en-IN", "ta-IN"],
-  "mobileBottomNavCount": 3,
+  "mobileBottomNavCount": 0,
   "budgets": {
     "primaryActionsMax": 1,
     "decisionsPerScreenMax": 2,
@@ -20,24 +21,24 @@
   },
   "tokens": {
     "light": {
-      "canvas": "#F8FAFC",
-      "surface": "#FFFFFF",
-      "text": "#0F172A",
-      "textSecondary": "#475569",
-      "action": "#1D4ED8",
-      "actionText": "#FFFFFF",
-      "focus": "#1D4ED8",
-      "outline": "#64748B"
+      "canvas": "css(--cf-canvas)",
+      "surface": "css(--cf-surface)",
+      "text": "css(--cf-text)",
+      "textSecondary": "css(--cf-text-secondary)",
+      "action": "css(--cf-action)",
+      "actionText": "css(--cf-action-text)",
+      "focus": "css(--cf-focus)",
+      "outline": "css(--cf-outline)"
     },
     "dark": {
-      "canvas": "#0F172A",
-      "surface": "#1E293B",
-      "text": "#F1F5F9",
-      "textSecondary": "#CBD5E1",
-      "action": "#7DD3FC",
-      "actionText": "#0F172A",
-      "focus": "#7DD3FC",
-      "outline": "#94A3B8"
+      "canvas": "css(--cf-canvas)",
+      "surface": "css(--cf-surface)",
+      "text": "css(--cf-text)",
+      "textSecondary": "css(--cf-text-secondary)",
+      "action": "css(--cf-action)",
+      "actionText": "css(--cf-action-text)",
+      "focus": "css(--cf-focus)",
+      "outline": "css(--cf-outline)"
     },
     "pairs": [
       { "id": "body-on-surface", "foregroundKey": "text", "backgroundKey": "surface", "usage": "body-text" },
@@ -47,7 +48,7 @@
     ],
     "typography": [
       { "role": "body", "fontFamily": "Inter, Noto Sans Tamil", "fontSizeRem": 1.0, "lineHeightRatio": 1.65, "scripts": ["Latin", "Tamil"] },
-      { "role": "heading", "fontFamily": "Inter, Noto Sans Tamil", "fontSizeRem": 1.25, "lineHeightRatio": 1.4, "scripts": ["Latin"] }
+      { "role": "heading", "fontFamily": "Inter, Noto Sans Tamil", "fontSizeRem": 1.25, "lineHeightRatio": 1.65, "scripts": ["Latin", "Tamil"] }
     ],
     "zStrata": [
       { "name": "base", "zIndex": 0 },
@@ -61,7 +62,7 @@
   "flows": [
     {
       "id": "workbench-inspection",
-      "title": "Inspect UX Specimen and Download Preview Receipt",
+      "title": "Inspect UX Specimen and Download a Preview",
       "initial": "loading_specimen",
       "firstValueState": "inspecting_verdict",
       "states": [
@@ -117,7 +118,7 @@
       "layouts": {
         "mobile": "single-column stacked cards + 48px touch controls",
         "tablet": "header flex bar + 2-column metadata grid (>=600px)",
-        "web": "two-pane verdict and rule-outcomes split workspace (>=1024px)"
+        "web": "two-pane outcome and observations workspace (>=1024px)"
       },
       "primaryActions": 1,
       "decisions": 2,
@@ -129,13 +130,13 @@
       "allowsAuthPaste": true,
       "states": {
         "firstRunEmpty": { "kind": "supported", "summary": "Defaults to compliant multi-surface specimen with immediate rule list", "preservesDraft": true, "errorClass": null },
-        "loading": { "kind": "supported", "summary": "Static HTML pre-renders status heading with zero layout shift", "preservesDraft": true, "errorClass": null },
+        "loading": { "kind": "supported", "summary": "A loading message and disabled download button precede the example result", "preservesDraft": true, "errorClass": null },
         "partialStale": { "kind": "supported", "summary": "Restores last selected specimen from localStorage with preview disclaimer", "preservesDraft": true, "errorClass": null },
         "userError": { "kind": "supported", "summary": "Closed select controls constrain inputs to valid specimens; state preserved", "preservesDraft": true, "errorClass": "user-fixable" },
-        "systemError": { "kind": "supported", "summary": "If localStorage is blocked, falls back cleanly to in-memory specimen state", "preservesDraft": true, "errorClass": "degraded" },
+        "systemError": { "kind": "supported", "summary": "Storage and download errors retain the current selection and show recovery guidance", "preservesDraft": true, "errorClass": "degraded" },
         "offline": { "kind": "supported", "summary": "100% self-contained local HTML/CSS/JS; operates identically offline", "preservesDraft": true, "errorClass": null },
         "authPermission": { "kind": "na", "reason": "Local offline inspection workbench requires no authentication" },
-        "extremeContent": { "kind": "supported", "summary": "Wraps long SHA-256 digests and Tamil headings cleanly at 320px and 200% zoom", "preservesDraft": true, "errorClass": null }
+        "extremeContent": { "kind": "supported", "summary": "Wraps commands and Tamil headings at 320 pixels with double text size", "preservesDraft": true, "errorClass": null }
       }
     }
   ],

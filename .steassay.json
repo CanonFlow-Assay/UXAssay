@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "profile": "new",
+  "includeGlobs": ["README.md", "INTERACTIONS.md", "SECURITY.md"],
+  "excludedGlobs": [],
+  "glossaryPath": "glossary.json",
+  "vocabularyPath": "vocabulary.json",
+  "requiredCommands": [],
+  "rules": {
+    "STE-S01": { "maxWords": 25 },
+    "STE-S09": { "markers": ["requirement"], "modals": ["must", "shall"] }
+  },
+  "baseline": []
+}

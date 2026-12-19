@@ -11,7 +11,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'Every flow state is reachable from the initial state',
     standard: 'ISO 9241-110 suitability for the task; Statechart reachability',
     predicate:
-      'Breadth-first traversal from flow.initial over transition targets and async onFailure edges visits every declared state in flow.states.',
+      'Every transition and async onFailure edge targets a declared state. Traversal from flow.initial visits every state.',
     compliantSpecimen: 'initial=idle -> loading -> ready -> results; loading.onFailure=error_network -> ready',
     violatingSpecimen: 'state orphan_modal declared in flow.states with zero incoming transitions from idle',
     remediation: 'Connect the unreachable state from a valid predecessor transition or remove dead flow states.'
@@ -41,7 +41,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'No dead-end non-terminal or error states',
     standard: 'ISO 9241-110 controllability & error tolerance',
     predicate:
-      'Every state with kind != terminal has at least one outgoing transition (or onFailure recovery) to a declared state, and every flow declares at least one terminal or goal state.',
+      'Every flow declares a terminal state. Every non-terminal state has a path to a terminal state through transitions or async failure edges.',
     compliantSpecimen: 'error_network transitions on retry -> loading and use_cached -> ready',
     violatingSpecimen: 'error_500 has transitions=[] leaving the user trapped with no recovery action',
     remediation: 'Add an explicit retry, cached fallback, or safe back transition from every non-terminal state.'
@@ -56,7 +56,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'Asynchronous states declare bounded timeout and failure destination',
     standard: 'ISO 9241-110 error tolerance; CanonFlow UX Contract UX-001',
     predicate:
-      'Every state with kind == async defines timeoutMs > 0 (<= 60000) and a non-null onFailure state present in flow.states.',
+      'Every state with kind == async defines timeoutMs > 0 (<= 60000) and a distinct onFailure state present in flow.states.',
     compliantSpecimen: 'loading (kind=async, timeoutMs=8000, onFailure=degraded_cached)',
     violatingSpecimen: 'syncing (kind=async, timeoutMs=null, onFailure=null)',
     remediation: 'Specify a finite timeoutMs and an error or cached-degraded target state for every async step.'
@@ -71,7 +71,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'Shortest path to first value satisfies KLM tap and screen budgets',
     standard: 'GOV.UK Service Standard; KLM interaction budget UX-011',
     predicate:
-      'Minimum user-tap count and distinct screen count from flow.initial to flow.firstValueState do not exceed budgets.tapsToFirstValueMax and budgets.screensToFirstValueMax.',
+      'One path from the initial state to first value fits both the tap limit and the distinct screen limit.',
     compliantSpecimen: 'cold_start -> cockpit_ready in 1 tap across 1 screen (budget <= 3 taps, <= 2 screens)',
     violatingSpecimen: 'splash -> login -> onboarding_1 -> onboarding_2 -> dashboard (5 taps, 5 screens)',
     remediation: 'Defer non-essential setup behind smart defaults or progressive disclosure so first value arrives within budget.'
@@ -131,7 +131,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'Interactive task states are resumable across OS process death',
     standard: 'ISO 9241-110 controllability; Mobile 2GB RAM survival UX-002',
     predicate:
-      'Every flow contains at least one resumable interactive state (resumable == true) so OS background eviction or tab reload restores task progress.',
+      'Every flow contains at least one reachable resumable sync state so OS background eviction or tab reload restores task progress.',
     compliantSpecimen: 'cooking_active (resumable=true) backed by rememberSaveable / localStorage snapshot',
     violatingSpecimen: 'All flow states set resumable=false, losing active timer/answers on recreation',
     remediation: 'Mark active task states resumable and persist state via rememberSaveable, SavedStateHandle, or IndexedDB/localStorage.'
@@ -161,7 +161,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'Indic and Tamil script typography prevents vertical glyph clipping',
     standard: 'WCAG 2.2 SC 1.4.12 Text Spacing; CanonFlow Tamil UX Baseline',
     predicate:
-      'When locales include ta or ta-IN (or typography role scripts include Tamil), body/reading typography roles enforce lineHeightRatio >= budgets.tamilLineHeightMin (>= 1.6).',
+      'Declared Indic text roles, localized body text and headings with Indic text require at least the configured line height and a minimum of 1.6.',
     compliantSpecimen: 'role=body-tamil, lineHeightRatio=1.65 (>= 1.60)',
     violatingSpecimen: 'role=body-tamil, lineHeightRatio=1.25 (clips top/bottom Tamil vowel signs)',
     remediation: 'Set line-height >= 1.6 for Tamil and Indic text roles and avoid fixed pixel heights with overflow:hidden.'
@@ -236,7 +236,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'No redundant manual data entry across screens in a flow',
     standard: 'WCAG 2.2 SC 3.3.7 Redundant Entry',
     predicate:
-      'No two distinct screens reachable along the same flow declare the same field identifier in manualInputFieldIds without listing it in prefilledFieldIds.',
+      'A later screen on the same path must prefill a field already captured or prefilled on another screen.',
     compliantSpecimen: 'screen_1 manualInputFieldIds=[phone]; screen_2 prefilledFieldIds=[phone]',
     violatingSpecimen: 'screen_1 and screen_2 both require manual typing of phone in the same flow',
     remediation: 'Carry forward previously entered values in flow state or auto-populate from local profile storage.'
@@ -281,7 +281,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     title: 'A2UI v1.0 streamed surfaces form a valid acyclic DAG within action budgets',
     standard: 'A2UI v1.0 Surface & DataModel Specification',
     predicate:
-      'Every A2UI stream matches catalogId and protocolVersion "1.0", contains rootId, resolves all component types and childIds without cycles or orphans, resolves all @path bindings in availableDataPaths, provides accessibleLabel on interactive nodes, and keeps primary actions <= budgets.primaryActionsMax.',
+      'Every supported A2UI message stream creates one surface and updates only that surface. Each component batch and the final graph match catalogId and protocolVersion "1.0", contain rootId, resolve all component types and childIds without cycles or orphans, provide accessibleLabel on interactive nodes, and keep primary actions <= budgets.primaryActionsMax. Bindings must resolve once the model is present and at completion.',
     compliantSpecimen: 'Root Card -> Column -> [OutcomeText, ActionButton] with all @path pointers bound in updateDataModel',
     violatingSpecimen: 'Dangling childId "missing_node", cyclic children, unbound @path "/unknown", or 3 primary buttons',
     remediation: 'Validate A2UI updateComponents adjacency lists and updateDataModel JSON pointers before rendering.'
@@ -290,13 +290,13 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     id: 'UXA-SRC-001',
     axis: 'U6-EFF',
     layer: 'Source',
-    depth: 'L2',
+    depth: 'L1',
     certainty: 'Deterministic',
     lifecycle: 'Admitted',
     title: 'Web HTML/CSS/JS source enforces offline assets, landmarks, focus, media queries, and bundle budget',
     standard: 'WCAG 2.2 AA; CanonFlow Web & HTML5Assay Offline Security Boundary',
     predicate:
-      'Observed web HTML/CSS/TS/JS files contain zero external font/CDN URLs (https://fonts.googleapis.com, cdn.jsdelivr.net, unpkg.com), include viewport meta + <main> landmark in entry HTML, :focus-visible + prefers-reduced-motion + forced-colors + responsive tablet/desktop @media breakpoints in CSS, state persistence in TS/JS, and total JS/TS script bytes <= budgets.jsBundleKbMax * 1024.',
+      'Lexical checks of HTML, CSS and scripts detect no direct remote resource references. Web sources include viewport meta + <main> landmark in entry HTML, :focus-visible + prefers-reduced-motion + forced-colors + responsive tablet/desktop @media breakpoints in CSS, state persistence in TS/JS, and total JS/TS script bytes <= budgets.jsBundleKbMax * 1024.',
     compliantSpecimen: 'Self-hosted fonts/tokens, <main id="main">, :focus-visible, @media (min-width: 600px) & (min-width: 1024px), prefers-reduced-motion, forced-colors, <=200KB JS',
     violatingSpecimen: 'Live Google Fonts link, missing :focus-visible or responsive tablet media query, or 450KB JS bundle',
     remediation: 'Bundle local fonts/tokens, include semantic landmarks, responsive breakpoints, accessibility media queries, and keep scripts within budget.'
@@ -305,7 +305,7 @@ export const uxRuleCatalog: readonly RuleDefinition[] = [
     id: 'UXA-SRC-002',
     axis: 'U7-ASYNC',
     layer: 'Source',
-    depth: 'L2',
+    depth: 'L1',
     certainty: 'Deterministic',
     lifecycle: 'Admitted',
     title: 'Compose Kotlin UI shell enforces tablet adaptive layout, rememberSaveable survival, and semantics',
@@ -322,11 +322,4 @@ export const findUxRule = (ruleId: string): RuleDefinition | undefined =>
   uxRuleCatalog.find((rule) => rule.id === ruleId);
 
 export const computeCatalogSha256 = (hash: Hasher): string =>
-  hash(
-    uxRuleCatalog
-      .map(
-        (rule) =>
-          `${rule.id}|${rule.axis}|${rule.layer}|${rule.depth}|${rule.certainty}|${rule.lifecycle}|${rule.title}`
-      )
-      .join('\n')
-  );
+  hash(JSON.stringify(uxRuleCatalog));

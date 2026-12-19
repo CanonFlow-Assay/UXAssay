@@ -1,0 +1,99 @@
+{
+  "$schema": "../../schemas/trace.schema.json",
+  "schemaVersion": "ux-trace/1.0",
+  "kind": "fixture",
+  "producer": "Synthetic fixture 1.0. No device observations.",
+  "subjectSha256": "36802e76966f3e6499c9912139794cc75b3a5cf60464b54ccfb72f31013e0842",
+  "runs": [
+    {
+      "profile": "terminal",
+      "input": "keyboard",
+      "conditions": [
+        "offline"
+      ],
+      "steps": [
+        {
+          "action": "pause",
+          "to": "lost",
+          "label": "Pause",
+          "reported": "interrupted",
+          "feedback": [
+            "text"
+          ],
+          "operable": true,
+          "adapted": true,
+          "actions": 1
+        },
+        {
+          "action": "continue",
+          "to": "ready",
+          "label": "Continue",
+          "retained": true,
+          "feedback": [
+            "text"
+          ],
+          "operable": true,
+          "adapted": true,
+          "actions": 1
+        },
+        {
+          "action": "choose",
+          "to": "done",
+          "label": "Choose an option",
+          "reported": "complete",
+          "feedback": [
+            "text"
+          ],
+          "operable": true,
+          "adapted": true,
+          "actions": 1
+        }
+      ]
+    },
+    {
+      "profile": "hands-free",
+      "input": "voice",
+      "conditions": [
+        "screenless"
+      ],
+      "steps": [
+        {
+          "action": "pause",
+          "to": "lost",
+          "label": "Pause",
+          "reported": "interrupted",
+          "feedback": [
+            "audio"
+          ],
+          "operable": true,
+          "adapted": true,
+          "choices": 2
+        },
+        {
+          "action": "continue",
+          "to": "ready",
+          "label": "Continue",
+          "retained": true,
+          "feedback": [
+            "audio"
+          ],
+          "operable": true,
+          "adapted": true,
+          "choices": 2
+        },
+        {
+          "action": "choose",
+          "to": "done",
+          "label": "Choose an option",
+          "reported": "complete",
+          "feedback": [
+            "audio"
+          ],
+          "operable": true,
+          "adapted": true,
+          "choices": 2
+        }
+      ]
+    }
+  ]
+}

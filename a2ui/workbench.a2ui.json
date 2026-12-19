@@ -20,7 +20,7 @@
           "id": "cta",
           "component": "Button",
           "variant": "primary",
-          "accessibleLabel": "Inspect UXAssay receipt JSON",
+          "accessibleLabel": "Download preview JSON",
           "label": { "@path": "/actionLabel" }
         }
       ]
@@ -32,9 +32,9 @@
       "surfaceId": "ux-verdict-brief",
       "path": "/",
       "value": {
-        "verdictLabel": "Pass · 21/21 UXAssay Rules Satisfied",
-        "scopeSummary": "Mobile, Tablet, Web & A2UI v1.0 surface verified offline",
-        "actionLabel": "View Receipt"
+        "verdictLabel": "Example · Preview only",
+        "scopeSummary": "Bundled example. Run the verifier for project evidence.",
+        "actionLabel": "Download preview JSON"
       }
     }
   }

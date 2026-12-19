@@ -1,0 +1,20 @@
+{
+  "$schema": "../../schemas/interactions.schema.json",
+  "schemaVersion": "ux-interactions/1.0",
+  "sources": ["prompts.json"],
+  "profiles": [
+    { "id": "terminal", "input": "keyboard", "outputs": ["text"], "conditions": ["offline"], "maxActions": 2 },
+    { "id": "hands-free", "input": "voice", "outputs": ["audio"], "conditions": ["screenless"], "maxChoices": 3 }
+  ],
+  "initial": "ready",
+  "states": [
+    { "id": "ready", "kind": "active" },
+    { "id": "lost", "kind": "interrupted" },
+    { "id": "done", "kind": "complete" }
+  ],
+  "transitions": [
+    { "id": "choose", "from": "ready", "to": "done", "pattern": "select" },
+    { "id": "pause", "from": "ready", "to": "lost", "pattern": "monitor" },
+    { "id": "continue", "from": "lost", "to": "ready", "pattern": "resume", "retention": "keep" }
+  ]
+}

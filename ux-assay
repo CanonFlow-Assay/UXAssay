@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PINNED_NODE="/home/arun/.local/state/canonflow/assay-documentation-audit/2026-11-24.4IXCiK/setup/node-v20.20.2-linux-x64/bin/node"
-if [[ -x "${PINNED_NODE}" ]]; then
+PINNED_NODE="${HOME:-}/.local/state/canonflow/assay-documentation-audit/2026-11-24.4IXCiK/setup/node-v20.20.2-linux-x64/bin/node"
+if [[ -n "${HOME:-}" && -x "${PINNED_NODE}" ]]; then
   exec "${PINNED_NODE}" "${SCRIPT_DIR}/dist/src/boundary/cli.js" "$@"
 fi
 exec node "${SCRIPT_DIR}/dist/src/boundary/cli.js" "$@"

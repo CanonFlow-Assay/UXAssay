@@ -1,3 +1,4 @@
+import { evidenceError } from './evidence.js';
 import { computeCatalogSha256, uxRuleCatalog } from './catalog.js';
 import type {
   CommandFact,
@@ -10,11 +11,15 @@ import type {
   UxAssessment,
   UxPolicy,
   UxReceipt,
+  WaiverGrant,
   VerdictTag
 } from './model.js';
-import { joinVerdictTag, mergeSort } from './model.js';
+import { UXASSAY_VERSION, compareText, joinVerdictTag, mergeSort } from './model.js';
 
 export interface ReductionInputs {
+  readonly waivers: readonly WaiverGrant[];
+  readonly buildSha256: string;
+  readonly nodeVersion: string;
   readonly candidateHead: string | null;
   readonly policy: UxPolicy;
   readonly policySha256: string;
@@ -31,28 +36,19 @@ interface AccState {
   readonly reasons: readonly string[];
 }
 
-const combineAcc = (left: AccState, right: AccState): AccState => ({
-  verdict: joinVerdictTag(left.verdict, right.verdict),
-  missing: [...left.missing, ...right.missing],
-  reasons: [...left.reasons, ...right.reasons]
+const foldAcc = (items: readonly AccState[]): AccState => ({
+  verdict: items.reduce<VerdictTag>((tag, item) => joinVerdictTag(tag, item.verdict), 'Pass'),
+  missing: items.flatMap((item) => item.missing),
+  reasons: items.flatMap((item) => item.reasons)
 });
-
-const foldAcc = (items: readonly AccState[]): AccState =>
-  items.reduce(combineAcc, { verdict: 'Pass', missing: [], reasons: [] });
 
 export const reduceReceipt = (inputs: ReductionInputs, hash: Hasher): UxReceipt => {
   const catalogSha256 = computeCatalogSha256(hash);
 
-  if (inputs.scope.screenCount <= 0 || inputs.scope.files.length === 0) {
-    return buildReceipt(
-      inputs,
-      catalogSha256,
-      ['empty-ui-scope'],
-      ['empty-ui-scope'],
-      'Inconclusive',
-      false
-    );
-  }
+  const emptyScope = inputs.scope.screenCount <= 0 || inputs.scope.files.length === 0;
+  const scopeAcc: AccState = emptyScope
+    ? { verdict: 'Inconclusive', missing: ['empty-ui-scope'], reasons: ['empty-ui-scope'] }
+    : { verdict: 'Pass', missing: [], reasons: [] };
 
   const admittedBlockingCount = uxRuleCatalog.filter(
     (rule) => rule.lifecycle === 'Admitted'
@@ -99,8 +95,8 @@ export const reduceReceipt = (inputs: ReductionInputs, hash: Hasher): UxReceipt 
     ),
     ...waivedBlocking.map(
       (finding): AccState => ({
-        verdict: 'Pass',
-        missing: [],
+        verdict: 'Inconclusive',
+        missing: [`waived-finding:${finding.ruleId}:${finding.fingerprint.slice(0, 12)}`],
         reasons: [`waived-finding:${finding.ruleId}:${finding.fingerprint.slice(0, 12)}`]
       })
     )
@@ -122,6 +118,10 @@ export const reduceReceipt = (inputs: ReductionInputs, hash: Hasher): UxReceipt 
       case 'passed':
         return { verdict: 'Pass', missing: [], reasons: [] };
       case 'failed':
+        if (cmd.interactions && cmd.exitCode === 2) {
+          const gap = 'inconclusive-interaction-command:' + cmd.id;
+          return { verdict: 'Inconclusive', missing: [gap], reasons: [gap] };
+        }
         return {
           verdict: 'Fail',
           missing: [],
@@ -140,17 +140,58 @@ export const reduceReceipt = (inputs: ReductionInputs, hash: Hasher): UxReceipt 
     }
   });
 
+  // Process completion and measured behavior are independent. An exit of
+  // zero cannot satisfy an unobserved case or hide a failed observation.
+  const journeyAccs = inputs.commands.flatMap((cmd, index): readonly AccState[] => {
+    const report = cmd.journeys;
+    const requested = inputs.policy.requiredCommands.at(index)?.journeys;
+    if (!report || !requested) return [];
+    const observed = new Map(report.cases.map((row) => [row.id, row.status]));
+    const missing = [
+      ...(report.uiClosureSha256 !== inputs.scope.uiClosureSha256 ? [`stale-journey-ui:${cmd.id}`] : []),
+      ...(report.runnerSha256 !== cmd.runnerSha256 ? [`stale-journey-runner:${cmd.id}`] : []),
+      ...requested.cases.filter((id) => !observed.has(id)).map((id) => `missing-journey:${cmd.id}:${id}`),
+      ...report.cases.filter((c) => c.status === 'skipped').map((c) => `skipped-journey:${cmd.id}:${c.id}`)
+    ];
+    const failures = report.cases.filter((c) => c.status === 'failed')
+      .map((c) => `failed-journey:${cmd.id}:${c.id}`);
+    return [{
+      verdict: failures.length ? 'Fail' : missing.length ? 'Inconclusive' : 'Pass',
+      missing, reasons: [...missing, ...failures]
+    }];
+  });
+  const interactionAccs = inputs.commands.flatMap((cmd): readonly AccState[] => {
+    const report = cmd.interactions?.receipt;
+    if (!report) return [];
+    const prefix = 'interaction:' + cmd.id + ':';
+    const missing = [
+      ...(report.evidenceKind === 'observation' ? [] : [prefix + 'runtime-observation-required']),
+      ...report.missingEvidence.map((item) => prefix + item)
+    ];
+    const failures = report.findings.map((f) => prefix + f.rule + ':' + f.at);
+    return [{ verdict: joinVerdictTag(report.verdict, missing.length ? 'Inconclusive' : 'Pass'),
+      missing, reasons: [...missing, ...failures] }];
+  });
+  const policyGaps = [
+    ...(inputs.policy.draft ? ['draft-policy'] : []),
+    ...(inputs.policy.requireBehavioralEvidence && !inputs.policy.requiredCommands.some((s) => s.journeys || s.interactions)
+      ? ['missing-behavioral-command'] : [])
+  ];
   const total = foldAcc([
+    { verdict: policyGaps.length ? 'Inconclusive' : 'Pass', missing: policyGaps, reasons: policyGaps },
+    scopeAcc,
     catalogAcc,
     ...unobservedAccs,
     mutationAcc,
     ...findingAccs,
     ...outcomeAccs,
-    ...commandAccs
+    ...commandAccs,
+    ...journeyAccs,
+    ...interactionAccs
   ]);
 
-  const sortedMissing = mergeSort(total.missing, (a, b) => a.localeCompare(b));
-  const sortedReasons = mergeSort(total.reasons, (a, b) => a.localeCompare(b));
+  const sortedMissing = mergeSort(total.missing, compareText);
+  const sortedReasons = mergeSort(total.reasons, compareText);
   const hasWaivers = waivedBlocking.length > 0;
   const authoritative =
     (total.verdict === 'Pass' || total.verdict === 'Fail') &&
@@ -178,11 +219,14 @@ const buildReceipt = (
   schemaVersion: 'assay-receipt/1.0',
   producer: {
     name: '@canonflow/ux-assay',
-    version: '0.1.0',
+    version: UXASSAY_VERSION,
+    buildSha256: inputs.buildSha256,
+    nodeVersion: inputs.nodeVersion,
     catalogSha256
   },
   candidateHead: inputs.candidateHead,
   policySnapshot: {
+    waivers: inputs.waivers,
     policy: inputs.policy,
     policySha256: inputs.policySha256,
     pinnedReviewDate: inputs.pinnedReviewDate
@@ -198,8 +242,13 @@ const buildReceipt = (
 });
 
 export const validateReceipt = (receipt: UxReceipt, hash: Hasher): Result<UxReceipt> => {
+  const error = evidenceError(receipt, hash);
+  if (error !== null) return { kind: 'err', error: `Receipt evidence validation failed: ${error}` };
   const recomputed = reduceReceipt(
     {
+      waivers: receipt.policySnapshot.waivers,
+      buildSha256: receipt.producer.buildSha256,
+      nodeVersion: receipt.producer.nodeVersion,
       candidateHead: receipt.candidateHead,
       policy: receipt.policySnapshot.policy,
       policySha256: receipt.policySnapshot.policySha256,
@@ -216,8 +265,8 @@ export const validateReceipt = (receipt: UxReceipt, hash: Hasher): Result<UxRece
     recomputed.verdict !== receipt.verdict ||
     recomputed.authoritative !== receipt.authoritative ||
     recomputed.producer.catalogSha256 !== receipt.producer.catalogSha256 ||
-    recomputed.reasons.join('|') !== receipt.reasons.join('|') ||
-    recomputed.missingEvidence.join('|') !== receipt.missingEvidence.join('|')
+    JSON.stringify(recomputed.reasons) !== JSON.stringify(receipt.reasons) ||
+    JSON.stringify(recomputed.missingEvidence) !== JSON.stringify(receipt.missingEvidence)
   ) {
     return {
       kind: 'err',
@@ -239,35 +288,39 @@ export const reduceAssessment = (
 
   const policy = receipt.policySnapshot.policy;
   const empAccs: readonly AccState[] = policy.requireEmpiricalReleaseSignoff
-    ? policy.requiredEmpiricalKinds.map((requiredKind): AccState => {
-        const matching = attestations.find((item) => item.kind === requiredKind);
-        if (matching === undefined) {
-          const tag = `missing-empirical-attestation:${requiredKind}`;
+    ? policy.requiredEmpiricalKinds.map((kind): AccState => {
+        const records = attestations.filter((item) => item.kind === kind);
+        const current = records.filter((item) => item.uiClosureSha256 === receipt.scope.uiClosureSha256);
+        if (current.length === 0) {
+          const tag = records.length === 0
+            ? `missing-empirical-attestation:${kind}`
+            : `stale-empirical-attestation:${kind}:ui-closure-mismatch`;
           return { verdict: 'Inconclusive', missing: [tag], reasons: [tag] };
         }
-        if (matching.uiClosureSha256 !== receipt.scope.uiClosureSha256) {
-          const tag = `stale-empirical-attestation:${requiredKind}:ui-closure-mismatch`;
-          return { verdict: 'Inconclusive', missing: [tag], reasons: [tag] };
-        }
-        if (!matching.passed || matching.offlineDataLossCount > 0) {
-          return {
-            verdict: 'Fail',
-            missing: [],
-            reasons: [`failed-empirical-attestation:${requiredKind}`]
-          };
-        }
-        if (
-          requiredKind === 'seq-study' &&
-          ((matching.seqScore !== null && matching.seqScore < 5.5) ||
-            (matching.taskSuccessRate !== null && matching.taskSuccessRate < 0.9))
-        ) {
-          return {
-            verdict: 'Fail',
-            missing: [],
-            reasons: [`seq-threshold-below-floor:${requiredKind}`]
-          };
-        }
-        return { verdict: 'Pass', missing: [], reasons: [] };
+        // A successful observation cannot erase a failure for this same UI.
+        const incomplete = kind === 'seq-study' && current.some(
+          (item) => item.seqScore === null || item.taskSuccessRate === null
+        );
+        const belowFloor = kind === 'seq-study' && current.some(
+          (item) => (item.seqScore !== null && item.seqScore < 5.5) ||
+            (item.taskSuccessRate !== null && item.taskSuccessRate < 0.9)
+        );
+        const failed = current.some((item) => !item.passed || item.offlineDataLossCount > 0);
+        const minimum = policy.minimumStudyParticipants ?? 0;
+        const tooSmall = kind === 'seq-study' && current.some((item) => (item.samples?.length ?? 0) < minimum);
+        const missing = [
+          ...(incomplete ? [`missing-seq-measurements:${kind}`] : []),
+          ...(tooSmall ? [`insufficient-study-participants:minimum-${String(minimum)}`] : [])
+        ];
+        return {
+          verdict: failed || belowFloor ? 'Fail' : missing.length ? 'Inconclusive' : 'Pass',
+          missing,
+          reasons: [
+            ...missing,
+            ...(failed ? [`failed-empirical-attestation:${kind}`] : []),
+            ...(belowFloor ? [`seq-threshold-below-floor:${kind}`] : [])
+          ]
+        };
       })
     : [];
 
@@ -276,7 +329,7 @@ export const reduceAssessment = (
     ...empAccs
   ]);
 
-  const sortedReasons = mergeSort(combined.reasons, (a, b) => a.localeCompare(b));
+  const sortedReasons = mergeSort(combined.reasons, compareText);
   const missingEmpirical = combined.missing.length > 0;
   const authoritative =
     receipt.authoritative &&

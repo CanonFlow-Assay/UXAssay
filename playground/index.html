@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UXAssay Workbench · CanonFlow Behavioral UX &amp; A2UI Verifier</title>
+  <title>UXAssay Workbench · CanonFlow</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="app.js"></script>
 </head>
@@ -13,23 +13,23 @@
   <header class="site-header">
     <div class="header-inner">
       <div>
-        <p class="eyebrow">CanonFlow-Assay · ASSAY-COMMON-v1</p>
-        <h1 class="site-title">UXAssay Workbench <span lang="ta">· நடத்தை சரிபார்ப்பு</span></h1>
+        <p class="eyebrow">CanonFlow Assay · Offline examples</p>
+        <h1 class="site-title">UXAssay Workbench <span lang="ta">நடத்தை சரிபார்ப்பு</span></h1>
       </div>
       <div class="controls-row">
         <div class="field-inline">
           <label for="specimen-select">Specimen</label>
           <select id="specimen-select">
-            <option value="compliant">Compliant Multi-Surface + A2UI v1.0 (Pass)</option>
-            <option value="offender">Chat-Note Console Offender (Fail · 5 Violations)</option>
+            <option value="compliant">Passing example</option>
+            <option value="offender">Failing example</option>
           </select>
         </div>
         <div class="field-inline">
           <label for="surface-select">Form factor</label>
           <select id="surface-select">
-            <option value="mobile">Mobile (&lt;600px · Bottom Nav)</option>
-            <option value="tablet">Tablet (600–1023px · Rail + 2-Pane)</option>
-            <option value="web">Web Desktop (&gt;=1024px · Split Workspace)</option>
+            <option value="mobile">Mobile</option>
+            <option value="tablet">Tablet</option>
+            <option value="web">Desktop</option>
           </select>
         </div>
       </div>
@@ -38,38 +38,43 @@
 
   <main id="main" class="workspace" tabindex="-1">
     <section class="panel" aria-labelledby="verdict-heading">
-      <h2 id="verdict-heading">Observed UX Verdict &amp; Scope</h2>
-      <p id="verdict-badge" class="status-pill">Pass · Authoritative Static &amp; Command Scope</p>
-      <p id="verdict-summary" class="lead-copy">
-        Bundled demonstration specimen. Browser preview inspects inert contract data; run ux-assay verify for an authoritative CLI receipt.
-      </p>
+      <h2 id="verdict-heading">Example outcome</h2>
+      <output id="verdict-badge" class="status-pill" for="specimen-select">Loading preview…</output>
+      <p id="verdict-summary" class="lead-copy">Select an example to inspect its observations.</p>
+      <p id="storage-status" class="notice" aria-live="polite"></p>
       <dl class="meta-grid">
         <div class="meta-item">
-          <dt>Epistemic law</dt>
-          <dd><code>Authority &lt;= Evidence &lt;= Observed Scope</code></dd>
+          <dt>Evidence source</dt>
+          <dd>Five sample observations. The preview contains no project evidence.</dd>
         </div>
         <div class="meta-item">
-          <dt>Rule families</dt>
-          <dd>21 rules (Flows, 8-State Edge, Tokens, Load, A2UI v1.0, Source)</dd>
+          <dt>Inspect a rule</dt>
+          <dd><code>ux-assay explain UXA-FLOW-003</code></dd>
         </div>
         <div class="meta-item">
-          <dt>Active layout grammar</dt>
-          <dd id="active-layout-desc">Responsive split workspace with keyboard focus and hover states.</dd>
+          <dt>Verify your project after you review its commands</dt>
+          <dd><code>ux-assay verify . --json</code></dd>
+        </div>
+        <div class="meta-item">
+          <dt>Selected form factor</dt>
+          <dd id="active-layout-desc">Select a form factor for guidance.</dd>
         </div>
       </dl>
     </section>
 
     <section class="panel" aria-labelledby="findings-heading">
-      <h2 id="findings-heading">Evaluated Rule Outcomes &amp; A2UI v1.0 Surface</h2>
+      <h2 id="findings-heading">Observations by rule</h2>
       <ul id="findings-list" class="findings-list">
-        <li class="finding-item">Loading bundled UXAssay specimen outcomes…</li>
+        <li class="finding-item">Loading observations…</li>
       </ul>
       <div class="action-bar">
-        <button type="button" id="download-receipt-btn" class="primary-btn">
-          Download Specimen Receipt JSON
+        <button type="button" disabled id="download-receipt-btn" class="primary-btn">
+          Download preview JSON
         </button>
       </div>
+      <p id="export-status" class="notice" aria-live="polite"></p>
     </section>
+    <noscript>Enable JavaScript to explore the examples or use the local verifier.</noscript>
   </main>
 </body>
 </html>

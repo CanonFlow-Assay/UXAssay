@@ -1,10 +1,28 @@
 {
   "name": "@canonflow/ux-assay",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.3",
   "description": "Deterministic behavioral UX, statechart, token, multi-form-factor, and A2UI v1.0 contract verifier for CanonFlow",
   "license": "Apache-2.0",
   "private": false,
   "type": "module",
+  "files": [
+    "dist/src/**/*.js",
+    "dist/src/**/*.d.ts",
+    "schemas/*.json",
+    "SECURITY.md",
+    "INTERACTIONS.md",
+    "playground/",
+    "examples/portable/*.json",
+    "workbench.ux.json",
+    "examples/chat-console-offender/.uxassay.json",
+    "examples/chat-console-offender/ux-contract.json"
+  ],
+  "exports": {
+    "./runner": { "types": "./dist/src/boundary/sdk.d.ts", "import": "./dist/src/boundary/sdk.js" },
+    "./schemas/*": "./schemas/*",
+    "./dist/src/*": "./dist/src/*",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "ux-assay": "./dist/src/boundary/cli.js"
   },
@@ -12,13 +30,17 @@
     "node": ">=20.20.2"
   },
   "scripts": {
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
-    "test": "npm run build && node --test dist/tests/ux-assay.test.js",
+    "test": "npm run build && node --test dist/tests/ux-assay.test.js dist/tests/interactions.test.js",
+    "test:interactions": "npm run build --silent && node dist/tests/capture.js",
+    "test:browser": "npm run build && node dist/tests/browser.js",
     "verify": "npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "20.19.43",
+    "playwright-core": "1.62.1",
     "typescript": "5.7.3"
   }
 }

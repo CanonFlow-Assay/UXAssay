@@ -1,0 +1,19 @@
+{
+  "$schema": "./schemas/interactions.schema.json",
+  "schemaVersion": "ux-interactions/1.0",
+  "sources": ["playground/index.html", "playground/styles.css", "playground/app.js"],
+  "profiles": [
+    { "id": "wide", "input": "keyboard", "outputs": ["visual"], "conditions": ["offline", "wide"] },
+    { "id": "narrow", "input": "touch", "outputs": ["visual"], "conditions": ["offline", "narrow"] }
+  ],
+  "initial": "start",
+  "states": [
+    { "id": "start", "kind": "active" },
+    { "id": "blocked", "kind": "error" },
+    { "id": "downloaded", "kind": "complete" }
+  ],
+  "transitions": [
+    { "id": "export", "pattern": "submit", "from": "start", "to": "blocked" },
+    { "id": "retry", "pattern": "recover", "from": "blocked", "to": "downloaded" }
+  ]
+}

@@ -1,3 +1,7 @@
+import { decodeInteractionReceipt } from './interaction-runner.js';
+import { decodeInteractionModel, objectValue, sourcePath } from './interaction-decoder.js';
+import { canonicalJson } from './canonical.js';
+import { UXASSAY_VERSION } from '../domain/model.js';
 import type {
   A2uiCatalogComponentSpec,
   A2uiCatalogSpec,
@@ -14,6 +18,7 @@ import type {
   FlowState,
   FlowTransition,
   FormFactor,
+  JourneyReport,
   KeyValueToken,
   RequiredCommandSpec,
   Result,
@@ -24,6 +29,7 @@ import type {
   ScreenSpec,
   ScreenStateDeclaration,
   SourceFileKind,
+  StudySample,
   TokenContrastPair,
   TypographyRoleSpec,
   UxBudgets,
@@ -39,6 +45,15 @@ import type {
 
 const err = <T>(message: string): Result<T> => ({ kind: 'err', error: message });
 const ok = <T>(value: T): Result<T> => ({ kind: 'ok', value });
+
+const distinctNames = (values: readonly string[]): boolean =>
+  values.every((v) => v.trim().length > 0) && new Set(values).size === values.length;
+
+const calendarDate = (text: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const parsed = new Date(text);
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === text;
+};
 
 const isPlainObject = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -68,6 +83,8 @@ const reqBool = (obj: object, key: string, label: string): Result<boolean> => {
   const v = prop(obj, key);
   return typeof v === 'boolean' ? ok(v) : err(`${label}.${key} must be a boolean`);
 };
+
+const validCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
 const reqNum = (obj: object, key: string, label: string): Result<number> => {
   const v = prop(obj, key);
@@ -106,14 +123,17 @@ const mapResults = <A, B>(
   fn: (item: A, index: number) => Result<B>
 ): Result<readonly B[]> => {
   const out: B[] = [];
+  const errors: string[] = [];
   for (let i = 0; i < items.length; i += 1) {
     const item = items.at(i);
     if (item === undefined) continue;
     const res = fn(item, i);
-    if (res.kind === 'err') return res;
-    out.push(res.value);
+    if (res.kind === 'err') {
+      errors.push(res.error);
+      if (errors.length >= 16) break;
+    } else out.push(res.value);
   }
-  return ok(out);
+  return errors.length ? err(errors.join('\n').slice(0, 8192)) : ok(out);
 };
 
 const decodeEmpiricalKind = (raw: unknown, label: string): Result<EmpiricalKind> => {
@@ -128,6 +148,34 @@ const decodeEmpiricalKind = (raw: unknown, label: string): Result<EmpiricalKind>
   return err(`${label} must be a valid EmpiricalKind`);
 };
 
+export const decodeJourneyReport = (raw: unknown): Result<JourneyReport> => {
+  if (!isPlainObject(raw) || prop(raw, 'schemaVersion') !== 'ux-journeys/1.0') {
+    return err('Expected ux-journeys/1.0 output');
+  }
+  const producer = prop(raw, 'producer');
+  const uiClosureSha256 = prop(raw, 'uiClosureSha256');
+  const runnerSha256 = prop(raw, 'runnerSha256');
+  const rows = prop(raw, 'cases');
+  if (typeof producer !== 'string' || !producer.trim() ||
+      typeof uiClosureSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(uiClosureSha256) ||
+      typeof runnerSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(runnerSha256) ||
+      !Array.isArray(rows)) return err('Invalid journey report identity or case list');
+  const cases = mapResults(rows, (row, i): Result<JourneyReport['cases'][number]> => {
+    if (!isPlainObject(row)) return err('Expected a journey case');
+    const id = prop(row, 'id');
+    const status = prop(row, 'status');
+    const detail = prop(row, 'detail');
+    if (typeof id !== 'string' || typeof detail !== 'string' || !detail.trim() ||
+        (status !== 'passed' && status !== 'failed' && status !== 'skipped')) {
+      return err(`Invalid journey case at ${String(i)}`);
+    }
+    return ok({ id, status, detail });
+  });
+  if (cases.kind === 'err') return cases;
+  if (!distinctNames(cases.value.map((row) => row.id))) return err('Journey IDs must be unique and non-empty');
+  return ok({ schemaVersion: 'ux-journeys/1.0', producer, uiClosureSha256, runnerSha256, cases: cases.value });
+};
+
 export const decodeUxPolicyJson = (raw: unknown): Result<UxPolicy> => {
   const root = reqObj(raw, 'policy');
   if (root.kind === 'err') return root;
@@ -139,6 +187,12 @@ export const decodeUxPolicyJson = (raw: unknown): Result<UxPolicy> => {
     return err('policy.schemaVersion must equal "ux-assay-policy/1.0"');
   }
 
+  const draft = prop(o, 'draft');
+  const behavioral = prop(o, 'requireBehavioralEvidence');
+  if ((draft !== undefined && typeof draft !== 'boolean') ||
+      (behavioral !== undefined && typeof behavioral !== 'boolean')) {
+    return err('Expected Boolean draft and requireBehavioralEvidence flags');
+  }
   const policyIdRaw = reqStr(o, 'policyId', 'policy');
   if (policyIdRaw.kind === 'err') return policyIdRaw;
   if (policyIdRaw.value !== 'cff-ux-strict' && policyIdRaw.value !== 'cff-ux-balanced') {
@@ -150,6 +204,7 @@ export const decodeUxPolicyJson = (raw: unknown): Result<UxPolicy> => {
   const webHtmlGlobs = optStrArray(o, 'webHtmlGlobs', 'policy');
   const webCssGlobs = optStrArray(o, 'webCssGlobs', 'policy');
   const webScriptGlobs = optStrArray(o, 'webScriptGlobs', 'policy');
+  const supportGlobs = optStrArray(o, 'supportGlobs', 'policy');
   const a2uiGlobs = optStrArray(o, 'a2uiGlobs', 'policy');
   const requireEmp = reqBool(o, 'requireEmpiricalReleaseSignoff', 'policy');
 
@@ -161,6 +216,12 @@ export const decodeUxPolicyJson = (raw: unknown): Result<UxPolicy> => {
   if (a2uiGlobs.kind === 'err') return a2uiGlobs;
   if (requireEmp.kind === 'err') return requireEmp;
 
+  if (supportGlobs.kind === 'err') return supportGlobs;
+  const globs = [supportGlobs, composeGlobs, webHtmlGlobs, webCssGlobs, webScriptGlobs, a2uiGlobs];
+  if (globs.some((group) => group.value.some((s) =>
+    !s.trim() || s.length > 512 || /[{}]/.test(s.replace(/\{[\w-]+(?:,[\w-]+)+\}/g, ''))))) {
+    return err('Empty, excessive or invalid source glob alternatives');
+  }
   const rawCmds = prop(o, 'requiredCommands');
   if (!Array.isArray(rawCmds)) {
     return err('policy.requiredCommands must be an array');
@@ -172,28 +233,67 @@ export const decodeUxPolicyJson = (raw: unknown): Result<UxPolicy> => {
     const argv = reqStrArray(co.value, 'argv', `requiredCommands[${String(idx)}]`);
     if (id.kind === 'err') return id;
     if (argv.kind === 'err') return argv;
-    if (argv.value.length === 0) {
-      return err(`requiredCommands[${String(idx)}].argv must be non-empty`);
+    if (!argv.value[0]?.trim() || argv.value.some((v) => v.includes('\0'))) {
+      return err(`requiredCommands[${String(idx)}].argv needs an executable and valid arguments`);
     }
-    return ok({ id: id.value, argv: argv.value });
+    const journeys = prop(co.value, 'journeys');
+    const interaction = prop(co.value, 'interactions');
+    if (interaction !== undefined) {
+      if (journeys !== undefined || !objectValue(interaction) || !sourcePath(interaction.model) ||
+          /[*?{}]/.test(interaction.model) || !sourcePath(interaction.runner) ||
+          Object.keys(interaction).some((k) => k !== 'model' && k !== 'runner') ||
+          !argv.value.includes(interaction.runner)) {
+        return err('Interactions require one relative model and a project runner in argv, separate from journeys');
+      }
+      return ok({ id: id.value, argv: argv.value, interactions: { model: interaction.model, runner: interaction.runner } });
+    }
+    if (journeys === undefined) return ok({ id: id.value, argv: argv.value });
+    if (!isPlainObject(journeys)) return err('Expected a journeys object');
+    const runner = prop(journeys, 'runner');
+    const cases = reqStrArray(journeys, 'cases', 'journeys');
+    if (cases.kind === 'err') return cases;
+    if (!cases.value.length || !distinctNames(cases.value) || typeof runner !== 'string' ||
+        !runner.trim() || runner.startsWith('/') || runner.split('/').includes('..') ||
+        !argv.value.includes(runner)) {
+      return err('Journeys require unique case IDs and a project-relative runner in argv');
+    }
+    return ok({ id: id.value, argv: argv.value, journeys: { runner, cases: cases.value } });
   });
   if (cmds.kind === 'err') return cmds;
+  if (!distinctNames(cmds.value.map((c) => c.id))) {
+    return err('policy.requiredCommands needs unique, non-empty command IDs');
+  }
 
   const rawEmpKinds = prop(o, 'requiredEmpiricalKinds');
+  if (rawEmpKinds !== undefined && !Array.isArray(rawEmpKinds)) {
+    return err('policy.requiredEmpiricalKinds must be an array');
+  }
   const empKindsList = Array.isArray(rawEmpKinds) ? rawEmpKinds : [];
   const empKinds = mapResults(empKindsList, (item, idx) =>
     decodeEmpiricalKind(item, `requiredEmpiricalKinds[${String(idx)}]`)
   );
   if (empKinds.kind === 'err') return empKinds;
+  if (!distinctNames(empKinds.value) || (requireEmp.value && empKinds.value.length === 0)) {
+    return err('Empirical signoff requires at least one kind and no duplicates');
+  }
 
+  const minimum = prop(o, 'minimumStudyParticipants');
+  if (minimum !== undefined && (typeof minimum !== 'number' || !Number.isSafeInteger(minimum) ||
+      minimum < 5 || !requireEmp.value || !empKinds.value.includes('seq-study'))) {
+    return err('minimumStudyParticipants requires a seq-study release gate and a minimum of at least five');
+  }
   return ok({
+    ...(minimum === undefined ? {} : { minimumStudyParticipants: minimum }),
     schemaVersion: 'ux-assay-policy/1.0',
+    ...(draft === undefined ? {} : { draft }),
+    ...(behavioral === undefined ? {} : { requireBehavioralEvidence: behavioral }),
     policyId: policyIdRaw.value,
     contractPath: contractPath.value,
     composeGlobs: composeGlobs.value,
     webHtmlGlobs: webHtmlGlobs.value,
     webCssGlobs: webCssGlobs.value,
     webScriptGlobs: webScriptGlobs.value,
+    ...(prop(o, 'supportGlobs') === undefined ? {} : { supportGlobs: supportGlobs.value }),
     a2uiGlobs: a2uiGlobs.value,
     requiredCommands: cmds.value,
     requireEmpiricalReleaseSignoff: requireEmp.value,
@@ -236,6 +336,12 @@ const decodeBudgets = (raw: unknown): Result<UxBudgets> => {
   if (targetRecommendedPx.kind === 'err') return targetRecommendedPx;
   if (tamilLineHeightMin.kind === 'err') return tamilLineHeightMin;
   if (jsBundleKbMax.kind === 'err') return jsBundleKbMax;
+  if (![primaryActionsMax.value, decisionsPerScreenMax.value, formFieldsMax.value,
+      mobileBottomNavMax.value, tapsToFirstValueMax.value, screensToFirstValueMax.value].every(validCount) ||
+      targetMinPx.value <= 0 || targetRecommendedPx.value < targetMinPx.value ||
+      tamilLineHeightMin.value <= 0 || jsBundleKbMax.value < 0) {
+    return err('Expected nonnegative count budgets, positive ordered target sizes and a positive line height');
+  }
 
   return ok({
     primaryActionsMax: primaryActionsMax.value,
@@ -279,15 +385,15 @@ const decodeStateDecl = (raw: unknown, label: string): Result<ScreenStateDeclara
   }
   if (kind.value === 'supported') {
     const summary = reqStr(o.value, 'summary', label);
-    const preservesRaw = prop(o.value, 'preservesDraft');
-    const preservesDraft = typeof preservesRaw === 'boolean' ? preservesRaw : true;
+    const draft = reqBool(o.value, 'preservesDraft', label);
+    if (draft.kind === 'err') return draft;
     const errCls = decodeErrorClass(prop(o.value, 'errorClass'), `${label}.errorClass`);
     if (summary.kind === 'err') return summary;
     if (errCls.kind === 'err') return errCls;
     return ok({
       kind: 'supported',
       summary: summary.value,
-      preservesDraft,
+      preservesDraft: draft.value,
       errorClass: errCls.value
     });
   }
@@ -353,6 +459,9 @@ const decodeScreen = (raw: unknown, idx: number): Result<ScreenSpec> => {
   if (manualFields.kind === 'err') return manualFields;
   if (prefilledFields.kind === 'err') return prefilledFields;
   if (touchTargetPx.kind === 'err') return touchTargetPx;
+  if (![primaryActions.value, decisions.value, formFields.value].every(validCount) || touchTargetPx.value < 0) {
+    return err(label + ' requires nonnegative integer counts and a nonnegative target size');
+  }
   if (focusNotObscured.kind === 'err') return focusNotObscured;
   if (allowsAuthPaste.kind === 'err') return allowsAuthPaste;
   if (states.kind === 'err') return states;
@@ -429,8 +538,8 @@ const decodeFlow = (raw: unknown, idx: number): Result<UxFlow> => {
       const event = reqStr(to.value, 'event', tLabel);
       const target = reqStr(to.value, 'target', tLabel);
       const isUserTap = reqBool(to.value, 'isUserTap', tLabel);
-      const presRaw = prop(to.value, 'preservesDraft');
-      const preservesDraft = typeof presRaw === 'boolean' ? presRaw : true;
+      const draft = reqBool(to.value, 'preservesDraft', tLabel);
+      if (draft.kind === 'err') return draft;
       if (event.kind === 'err') return event;
       if (target.kind === 'err') return target;
       if (isUserTap.kind === 'err') return isUserTap;
@@ -438,7 +547,7 @@ const decodeFlow = (raw: unknown, idx: number): Result<UxFlow> => {
         event: event.value,
         target: target.value,
         isUserTap: isUserTap.value,
-        preservesDraft
+        preservesDraft: draft.value
       });
     });
     if (transitions.kind === 'err') return transitions;
@@ -455,6 +564,9 @@ const decodeFlow = (raw: unknown, idx: number): Result<UxFlow> => {
   });
   if (states.kind === 'err') return states;
 
+  if (!distinctNames(states.value.map((state) => state.id))) {
+    return err(`Flow '${id.value}' needs unique, non-empty state IDs`);
+  }
   return ok({
     id: id.value,
     title: title.value,
@@ -496,6 +608,9 @@ const decodeA2uiCatalog = (raw: unknown): Result<A2uiCatalogSpec> => {
     });
   });
   if (comps.kind === 'err') return comps;
+  if (!distinctNames(comps.value.map((entry) => entry.name))) {
+    return err('A2UI catalog needs unique, non-empty component names');
+  }
   return ok({
     catalogId: catalogId.value,
     protocolVersion: protocolVersion.value,
@@ -548,6 +663,9 @@ const decodeInlineA2uiStream = (raw: unknown, idx: number): Result<A2uiStreamSpe
     });
   });
   if (nodes.kind === 'err') return nodes;
+  if (!surfaceId.value.trim() || !distinctNames(nodes.value.map((node) => node.id))) {
+    return err(`${label} needs a surface ID and unique, non-empty node IDs`);
+  }
 
   return ok({
     id: id.value,
@@ -560,125 +678,184 @@ const decodeInlineA2uiStream = (raw: unknown, idx: number): Result<A2uiStreamSpe
   });
 };
 
-const extractDataModelPaths = (value: unknown, prefix: string): readonly string[] => {
-  if (!isPlainObject(value)) {
-    return prefix.length > 0 ? [prefix] : ['/'];
-  }
-  const paths: string[] = prefix.length > 0 ? [prefix] : ['/'];
-  for (const [k, v] of Object.entries(value)) {
-    const childPath = prefix === '/' || prefix === '' ? `/${k}` : `${prefix}/${k}`;
-    for (const sub of extractDataModelPaths(v, childPath)) {
-      if (!paths.includes(sub)) paths.push(sub);
-    }
-  }
-  return paths;
+const pointer = (v: unknown): v is string => typeof v === 'string' && v.startsWith('/') &&
+  (v === '/' || !v.endsWith('/')) && !/~(?![01])/.test(v);
+
+const entriesForData = (value: unknown, prefix: string): readonly (readonly [string, unknown])[] => {
+  const entry: readonly [string, unknown] = [prefix, value];
+  if (!isPlainObject(value) && !Array.isArray(value)) return [entry];
+  return [entry, ...Object.entries(value).flatMap(([key, item]) => {
+    const segment = key.replaceAll('~', '~0').replaceAll('/', '~1');
+    return entriesForData(item, (prefix === '/' ? '' : prefix) + '/' + segment);
+  })];
 };
 
-const extractAtPathsFromObject = (value: unknown): readonly string[] => {
-  if (Array.isArray(value)) {
-    return value.flatMap((v) => extractAtPathsFromObject(v));
-  }
-  if (!isPlainObject(value)) return [];
-  const direct = prop(value, '@path');
-  const found: string[] = typeof direct === 'string' ? [direct] : [];
-  for (const [k, v] of Object.entries(value)) {
-    if (k !== '@path') {
-      for (const sub of extractAtPathsFromObject(v)) {
-        if (!found.includes(sub)) found.push(sub);
-      }
-    }
-  }
-  return found;
+const bindLabels = (nodes: readonly A2uiComponentNode[], values: ReadonlyMap<string, unknown>) =>
+  nodes.map((node) => {
+    if (!node.labelPath) return node;
+    const value = values.get(node.labelPath);
+    return { ...node, accessibleLabel: typeof value === 'string' ? value : null };
+  });
+
+const collectBindings = (value: unknown, paths: Set<string>): boolean => {
+  if (Array.isArray(value)) return value.every((item) => collectBindings(item, paths));
+  if (!isPlainObject(value)) return true;
+  return Object.entries(value).every(([key, item]) => {
+    if (key !== '@path') return collectBindings(item, paths);
+    if (!pointer(item)) return false;
+    paths.add(item);
+    return true;
+  });
 };
 
-/**
- * Decodes an actual A2UI v1.0 protocol message array file:
- * [ { version: "1.0", createSurface: {...} }, { version: "1.0", updateComponents: {...} }, { version: "1.0", updateDataModel: {...} } ]
- */
+const decodeComponent = (raw: unknown, label: string): Result<A2uiComponentNode> => {
+  if (!isPlainObject(raw)) return err(`${label} must be an object`);
+  const id = prop(raw, 'id');
+  const component = prop(raw, 'component');
+  if (typeof id !== 'string' || !id.trim() || typeof component !== 'string' || !component.trim()) {
+    return err(`${label} requires a non-empty id and component`);
+  }
+  const child = prop(raw, 'child');
+  const children = optStrArray(raw, 'children', label);
+  if (children.kind === 'err') return children;
+  if (child !== undefined && typeof child !== 'string') return err(`${label}.child must be a string`);
+  const bindings = new Set<string>();
+  if (!collectBindings(raw, bindings)) return err(`${label} has an invalid @path binding`);
+  const accessible = prop(raw, 'accessibleLabel') ?? prop(raw, 'ariaLabel') ?? prop(raw, 'label');
+  const labelPath = isPlainObject(accessible) ? prop(accessible, '@path') : undefined;
+  const primary = prop(raw, 'primary');
+  if (primary !== undefined && typeof primary !== 'boolean') return err(`${label}.primary must be boolean`);
+  return ok({
+    id, component,
+    childIds: child === undefined ? children.value : [child, ...children.value],
+    dataPaths: [...bindings],
+    ...(pointer(labelPath) ? { labelPath } : {}),
+    accessibleLabel: typeof accessible === 'string' ? accessible : null,
+    isPrimaryAction: prop(raw, 'variant') === 'primary' || primary === true
+  });
+};
+
+// Validate each component batch and the final snapshot. Data may arrive
+// after initial creation, so the first binding check waits for the model.
 export const decodeA2uiProtocolMessages = (
   raw: unknown,
   streamId: string
 ): Result<A2uiStreamSpec> => {
-  if (!Array.isArray(raw)) {
-    return err(`A2UI message file '${streamId}' must contain a JSON array of A2UI v1.0 messages`);
-  }
-  let surfaceId = '';
-  let catalogId = '';
-  let protocolVersion = '1.0';
-  let rootId = 'root';
-  const nodes: A2uiComponentNode[] = [];
-  const dataPaths: string[] = [];
-
-  for (const msg of raw) {
-    if (!isPlainObject(msg)) continue;
-    const ver = prop(msg, 'version');
-    if (typeof ver === 'string') protocolVersion = ver;
-
-    const createSurface = prop(msg, 'createSurface');
-    if (isPlainObject(createSurface)) {
-      const sid = prop(createSurface, 'surfaceId');
-      const cid = prop(createSurface, 'catalogId');
-      const rid = prop(createSurface, 'rootId');
-      if (typeof sid === 'string') surfaceId = sid;
-      if (typeof cid === 'string') catalogId = cid;
-      if (typeof rid === 'string') rootId = rid;
+  if (!Array.isArray(raw) || !raw.length) return err(`${streamId} needs a non-empty message array`);
+  const nodes = new Map<string, A2uiComponentNode>();
+  const earlierFrames: A2uiStreamSpec[] = [];
+  const lastBatch = raw.reduce<number>((last, item: unknown, index) =>
+    isPlainObject(item) && prop(item, 'updateComponents') !== undefined ? index : last, -1);
+  let snapshotEntries = 0;
+  let data = new Map<string, unknown>();
+  let firstData: ReadonlyMap<string, unknown> | undefined;
+  let header: { readonly surfaceId: string; readonly catalogId: string; readonly rootId: string } | undefined;
+  for (const [index, msg] of raw.entries()) {
+    const label = `${streamId}[${String(index)}]`;
+    if (!isPlainObject(msg) || prop(msg, 'version') !== '1.0') {
+      return err(`${label} must be a version 1.0 message`);
     }
-
-    const updateComponents = prop(msg, 'updateComponents');
-    if (isPlainObject(updateComponents)) {
-      const comps = prop(updateComponents, 'components');
-      if (Array.isArray(comps)) {
-        for (const comp of comps) {
-          if (!isPlainObject(comp)) continue;
-          const id = prop(comp, 'id');
-          const component = prop(comp, 'component');
-          if (typeof id !== 'string' || typeof component !== 'string') continue;
-          const child = prop(comp, 'child');
-          const children = prop(comp, 'children');
-          const childIds: string[] = [];
-          if (typeof child === 'string') childIds.push(child);
-          if (Array.isArray(children)) {
-            for (const ch of children) {
-              if (typeof ch === 'string') childIds.push(ch);
-            }
-          }
-          const labelVal = prop(comp, 'accessibleLabel') ?? prop(comp, 'ariaLabel') ?? prop(comp, 'label');
-          const accessibleLabel = typeof labelVal === 'string' ? labelVal : null;
-          const variantVal = prop(comp, 'variant');
-          const primaryVal = prop(comp, 'primary');
-          const isPrimaryAction = variantVal === 'primary' || primaryVal === true;
-          const boundPaths = extractAtPathsFromObject(comp);
-          nodes.push({
-            id,
-            component,
-            childIds,
-            dataPaths: boundPaths,
-            accessibleLabel,
-            isPrimaryAction
-          });
+    const operations = ['createSurface', 'updateComponents', 'updateDataModel']
+      .filter((name) => prop(msg, name) !== undefined);
+    const operation = operations[0];
+    if (!operation || operations.length !== 1) return err(`${label} requires one supported operation`);
+    const payload = prop(msg, operation);
+    if (!isPlainObject(payload)) return err(`${label}.${operation} must be an object`);
+    const surfaceId = prop(payload, 'surfaceId');
+    if (typeof surfaceId !== 'string' || !surfaceId.trim()) return err(`${label} needs a surfaceId`);
+    if (operation === 'createSurface') {
+      if (header) return err(`${label} cannot create a second surface`);
+      const catalogId = prop(payload, 'catalogId');
+      const rootId = prop(payload, 'rootId') ?? 'root';
+      if (typeof catalogId !== 'string' || !catalogId.trim() || typeof rootId !== 'string' || !rootId.trim()) {
+        return err(`${label} needs valid catalogId and rootId`);
+      }
+      header = { surfaceId, catalogId, rootId };
+      continue;
+    }
+    if (!header || header.surfaceId !== surfaceId) {
+      return err(`${label} update must target the previously created surface`);
+    }
+    if (operation === 'updateComponents') {
+      const components = prop(payload, 'components');
+      if (!Array.isArray(components)) return err(`${label}.components must be an array`);
+      const batch = new Set<string>();
+      for (const [i, item] of components.entries()) {
+        const node = decodeComponent(item, `${label}.components[${String(i)}]`);
+        if (node.kind === 'err') return node;
+        if (batch.has(node.value.id)) return err(`${label} repeats component ${node.value.id}`);
+        batch.add(node.value.id);
+        nodes.set(node.value.id, { ...node.value,
+          sourcePointer: '/' + String(index) + '/updateComponents/components/' + String(i) });
+      }
+      if (index !== lastBatch) {
+        snapshotEntries += nodes.size + data.size;
+        if (snapshotEntries > 100_000 || earlierFrames.length >= 1000) {
+          return err(`${label} exceeds the intermediate frame budget`);
         }
+        earlierFrames.push({
+          ...header, id: `${streamId} frame ${String(index + 1)}`, protocolVersion: '1.0',
+          sourcePath: streamId, sourcePointer: '/' + String(index) + '/updateComponents',
+          components: bindLabels([...nodes.values()], data), availableDataPaths: [...data.keys()],
+          awaitingInitialData: data.size === 0
+        });
       }
-    }
-
-    const updateDataModel = prop(msg, 'updateDataModel');
-    if (isPlainObject(updateDataModel)) {
-      const basePathRaw = prop(updateDataModel, 'path');
-      const basePath = typeof basePathRaw === 'string' ? basePathRaw : '/';
-      const val = prop(updateDataModel, 'value');
-      for (const p of extractDataModelPaths(val, basePath === '/' ? '' : basePath)) {
-        if (!dataPaths.includes(p)) dataPaths.push(p);
+    } else {
+      const path = prop(payload, 'path') ?? '/';
+      const value = prop(payload, 'value');
+      if (!pointer(path) || value === undefined) {
+        return err(`${label} needs an absolute data path and value`);
+      }
+      const retained = path === '/' ? [] : [...data].filter(([p]) => p !== path && !p.startsWith(path + '/'));
+      data = new Map([...retained, ...entriesForData(value, path)]);
+      if (!firstData) {
+        firstData = data;
+        snapshotEntries += earlierFrames.length * data.size;
+        if (snapshotEntries > 100_000) return err(label + ' exceeds the initial binding budget');
       }
     }
   }
-
+  if (!header) return err(`${streamId} needs createSurface`);
+  const initial = firstData ?? data;
   return ok({
-    id: streamId,
-    surfaceId,
-    catalogId,
-    protocolVersion,
-    rootId,
-    components: nodes,
-    availableDataPaths: dataPaths
+    id: streamId, ...header, protocolVersion: '1.0', sourcePath: streamId,
+    sourcePointer: lastBatch < 0 ? '/0/createSurface' : '/' + String(lastBatch) + '/updateComponents',
+    earlierFrames: earlierFrames.map((frame) => frame.awaitingInitialData ? {
+      ...frame, components: bindLabels(frame.components, initial),
+      awaitingInitialData: false, availableDataPaths: [...initial.keys()]
+    } : frame),
+    components: bindLabels([...nodes.values()], data), availableDataPaths: [...data.keys()]
+  });
+};
+
+const decodeWaivers = (rawWaivers: unknown): Result<readonly WaiverGrant[]> => {
+  if (rawWaivers !== undefined && !Array.isArray(rawWaivers)) return err('waivers must be an array');
+  const waiverList = Array.isArray(rawWaivers) ? rawWaivers : [];
+  return mapResults(waiverList, (wRaw, idx): Result<WaiverGrant> => {
+    const label = `waivers[${String(idx)}]`;
+    const wo = reqObj(wRaw, label);
+    if (wo.kind === 'err') return wo;
+    const ruleId = reqStr(wo.value, 'ruleId', label);
+    const fingerprint = reqStr(wo.value, 'fingerprint', label);
+    const approver = reqStr(wo.value, 'approver', label);
+    const reason = reqStr(wo.value, 'reason', label);
+    const expires = reqStr(wo.value, 'expires', label);
+    if (ruleId.kind === 'err') return ruleId;
+    if (fingerprint.kind === 'err') return fingerprint;
+    if (approver.kind === 'err') return approver;
+    if (reason.kind === 'err') return reason;
+    if (expires.kind === 'err') return expires;
+    if (!approver.value.trim() || !reason.value.trim() || !calendarDate(expires.value) ||
+        !/^[0-9a-f]{64}$/.test(fingerprint.value)) {
+      return err(`${label} needs an approver, reason, expiry date and SHA-256 fingerprint`);
+    }
+    return ok({
+      ruleId: ruleId.value,
+      fingerprint: fingerprint.value,
+      approver: approver.value,
+      reason: reason.value,
+      expires: expires.value
+    });
   });
 };
 
@@ -703,9 +880,13 @@ export const decodeUxContractJson = (raw: unknown): Result<UxContract> => {
   if (product.kind === 'err') return product;
   if (baselineRev.kind === 'err') return baselineRev;
   if (reviewDate.kind === 'err') return reviewDate;
+  if (!calendarDate(reviewDate.value)) return err('contract.pinnedReviewDate must be YYYY-MM-DD');
   if (locales.kind === 'err') return locales;
   if (mobileBottomNavCount.kind === 'err') return mobileBottomNavCount;
   if (budgets.kind === 'err') return budgets;
+  if (!product.value.trim() || !baselineRev.value.trim() || !validCount(mobileBottomNavCount.value)) {
+    return err('Expected a product, a design baseline and a nonnegative navigation count');
+  }
 
   const rawFF = prop(o, 'formFactors');
   if (!Array.isArray(rawFF) || rawFF.length === 0) {
@@ -812,40 +993,22 @@ export const decodeUxContractJson = (raw: unknown): Result<UxContract> => {
   }
   const screens = mapResults(rawScreens, decodeScreen);
   if (screens.kind === 'err') return screens;
+  if (!distinctNames(flows.value.map((flow) => flow.id)) ||
+      !distinctNames(screens.value.map((screen) => screen.id))) {
+    return err('Flows and screens each need unique, non-empty IDs');
+  }
 
   const a2uiObj = reqObj(prop(o, 'a2ui'), 'a2ui');
   if (a2uiObj.kind === 'err') return a2uiObj;
   const catalog = decodeA2uiCatalog(prop(a2uiObj.value, 'catalog'));
   if (catalog.kind === 'err') return catalog;
   const rawStreams = prop(a2uiObj.value, 'streams');
+  if (rawStreams !== undefined && !Array.isArray(rawStreams)) return err('a2ui.streams must be an array');
   const streamList = Array.isArray(rawStreams) ? rawStreams : [];
   const streams = mapResults(streamList, decodeInlineA2uiStream);
   if (streams.kind === 'err') return streams;
 
-  const rawWaivers = prop(o, 'waivers');
-  const waiverList = Array.isArray(rawWaivers) ? rawWaivers : [];
-  const waivers = mapResults(waiverList, (wRaw, idx): Result<WaiverGrant> => {
-    const label = `waivers[${String(idx)}]`;
-    const wo = reqObj(wRaw, label);
-    if (wo.kind === 'err') return wo;
-    const ruleId = reqStr(wo.value, 'ruleId', label);
-    const fingerprint = reqStr(wo.value, 'fingerprint', label);
-    const approver = reqStr(wo.value, 'approver', label);
-    const reason = reqStr(wo.value, 'reason', label);
-    const expires = reqStr(wo.value, 'expires', label);
-    if (ruleId.kind === 'err') return ruleId;
-    if (fingerprint.kind === 'err') return fingerprint;
-    if (approver.kind === 'err') return approver;
-    if (reason.kind === 'err') return reason;
-    if (expires.kind === 'err') return expires;
-    return ok({
-      ruleId: ruleId.value,
-      fingerprint: fingerprint.value,
-      approver: approver.value,
-      reason: reason.value,
-      expires: expires.value
-    });
-  });
+  const waivers = decodeWaivers(prop(o, 'waivers'));
   if (waivers.kind === 'err') return waivers;
 
   return ok({
@@ -876,6 +1039,22 @@ export const decodeUxContractJson = (raw: unknown): Result<UxContract> => {
   });
 };
 
+const decodeSamples = (raw: unknown): Result<readonly StudySample[]> => {
+  if (!Array.isArray(raw)) return err('Study samples must be an array');
+  const samples = mapResults(raw, (row): Result<StudySample> => {
+    if (!isPlainObject(row)) return err('Invalid study sample');
+    const participant = prop(row, 'participant');
+    const score = prop(row, 'score');
+    const completed = prop(row, 'completed');
+    if (typeof participant !== 'string' || typeof score !== 'number' || !Number.isInteger(score) ||
+        score < 1 || score > 7 || typeof completed !== 'boolean') return err('Invalid participant, score or completion');
+    return ok({ participant: participant.trim(), score, completed });
+  });
+  if (samples.kind === 'err') return samples;
+  if (!distinctNames(samples.value.map((s) => s.participant))) return err('Duplicate or empty participant ID');
+  return samples;
+};
+
 export const decodeEmpiricalAttestationsJson = (
   raw: unknown
 ): Result<readonly EmpiricalAttestation[]> => {
@@ -902,14 +1081,40 @@ export const decodeEmpiricalAttestationsJson = (
     if (seqScore.kind === 'err') return seqScore;
     if (taskSuccessRate.kind === 'err') return taskSuccessRate;
     if (offlineDataLossCount.kind === 'err') return offlineDataLossCount;
+    if (!reviewer.value.trim() || !calendarDate(recordedAt.value) ||
+        !/^[0-9a-f]{64}$/.test(uiClosureSha256.value)) {
+      return err(`${label} needs a reviewer, YYYY-MM-DD date and UI closure SHA-256`);
+    }
+    if (!Number.isSafeInteger(offlineDataLossCount.value) || offlineDataLossCount.value < 0 ||
+        (seqScore.value !== null && (seqScore.value < 1 || seqScore.value > 7)) ||
+        (taskSuccessRate.value !== null && (taskSuccessRate.value < 0 || taskSuccessRate.value > 1))) {
+      return err(`${label} needs a nonnegative loss count, SEQ in 1..7 and success rate in 0..1`);
+    }
+    const rows = prop(o.value, 'samples');
+    const samples = decodeSamples(rows === undefined ? [] : rows);
+    if (samples.kind === 'err') return samples;
+    const n = samples.value.length;
+    let score = seqScore.value;
+    let rate = taskSuccessRate.value;
+    if (n > 0) {
+      const mean = samples.value.reduce((total, s) => total + s.score, 0) / n;
+      const success = samples.value.filter((s) => s.completed).length / n;
+      if (kind.value !== 'seq-study' || (score !== null && Math.abs(score - mean) > 0.005) ||
+          (rate !== null && Math.abs(rate - success) > 0.005)) {
+        return err(`${label} summary disagrees with the participant records`);
+      }
+      score = mean;
+      rate = success;
+    }
     return ok({
+      ...(rows === undefined ? {} : { samples: samples.value }),
       kind: kind.value,
       uiClosureSha256: uiClosureSha256.value,
       reviewer: reviewer.value,
       recordedAt: recordedAt.value,
       passed: passed.value,
-      seqScore: seqScore.value,
-      taskSuccessRate: taskSuccessRate.value,
+      seqScore: score,
+      taskSuccessRate: rate,
       offlineDataLossCount: offlineDataLossCount.value
     });
   });
@@ -940,6 +1145,7 @@ const decodeSourceKind = (raw: unknown, label: string): Result<SourceFileKind> =
   raw === 'web-css' ||
   raw === 'web-ts' ||
   raw === 'web-js' ||
+  raw === 'interaction-json' || raw === 'support' ||
   raw === 'a2ui-json' ||
   raw === 'contract-json'
     ? ok(raw)
@@ -976,9 +1182,20 @@ export const decodeUxReceiptJson = (raw: unknown): Result<UxReceipt> => {
   if (prodObj.kind === 'err') return prodObj;
   if (polSnapObj.kind === 'err') return polSnapObj;
   if (scopeObj.kind === 'err') return scopeObj;
+  if (prop(prodObj.value, 'name') !== '@canonflow/ux-assay' || prop(prodObj.value, 'version') !== UXASSAY_VERSION) {
+    return err('Unsupported receipt producer name or version');
+  }
 
+  const build = prop(prodObj.value, 'buildSha256');
+  const node = prop(prodObj.value, 'nodeVersion');
+  if (typeof build !== 'string' || !/^[a-f0-9]{64}$/.test(build) ||
+      typeof node !== 'string' || !/^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(node)) {
+    return err('Invalid producer build or Node version');
+  }
   const catalogSha256 = reqStr(prodObj.value, 'catalogSha256', 'receipt.producer');
   const candidateHead = optNullStr(o, 'candidateHead', 'receipt');
+  const waivers = decodeWaivers(prop(polSnapObj.value, 'waivers'));
+  if (waivers.kind === 'err') return waivers;
   const policy = decodeUxPolicyJson(prop(polSnapObj.value, 'policy'));
   const policySha256 = reqStr(polSnapObj.value, 'policySha256', 'receipt.policySnapshot');
   const pinnedReviewDate = reqStr(
@@ -988,14 +1205,28 @@ export const decodeUxReceiptJson = (raw: unknown): Result<UxReceipt> => {
   );
   if (catalogSha256.kind === 'err') return catalogSha256;
   if (candidateHead.kind === 'err') return candidateHead;
+  if (candidateHead.value !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidateHead.value)) {
+    return err('Expected a full Git revision or null');
+  }
   if (policy.kind === 'err') return policy;
   if (policySha256.kind === 'err') return policySha256;
   if (pinnedReviewDate.kind === 'err') return pinnedReviewDate;
+  if (!calendarDate(pinnedReviewDate.value)) return err('Invalid receipt review date');
 
   const contractPath = reqStr(scopeObj.value, 'contractPath', 'receipt.scope');
   const contractSha256 = reqStr(scopeObj.value, 'contractSha256', 'receipt.scope');
   const uiClosureSha256 = reqStr(scopeObj.value, 'uiClosureSha256', 'receipt.scope');
   const screenCount = reqNum(scopeObj.value, 'screenCount', 'receipt.scope');
+  const coverage = reqObj(prop(scopeObj.value, 'coverage'), 'receipt.scope.coverage');
+  if (coverage.kind === 'err') return coverage;
+  const contrast = reqNum(coverage.value, 'contrastPairCount', 'receipt.scope.coverage');
+  const typography = reqNum(coverage.value, 'typographyRoleCount', 'receipt.scope.coverage');
+  const components = reqNum(coverage.value, 'catalogComponentCount', 'receipt.scope.coverage');
+  const streams = reqNum(coverage.value, 'a2uiStreamCount', 'receipt.scope.coverage');
+  if (contrast.kind === 'err') return contrast;
+  if (typography.kind === 'err') return typography;
+  if (components.kind === 'err') return components;
+  if (streams.kind === 'err') return streams;
   const unobservedCategories = reqStrArray(
     scopeObj.value,
     'unobservedCategories',
@@ -1032,6 +1263,12 @@ export const decodeUxReceiptJson = (raw: unknown): Result<UxReceipt> => {
   if (files.kind === 'err') return files;
 
   const scope: ScopeObservationRecord = {
+    coverage: {
+      contrastPairCount: contrast.value,
+      typographyRoleCount: typography.value,
+      catalogComponentCount: components.value,
+      a2uiStreamCount: streams.value
+    },
     contractPath: contractPath.value,
     contractSha256: contractSha256.value,
     uiClosureSha256: uiClosureSha256.value,
@@ -1147,7 +1384,42 @@ export const decodeUxReceiptJson = (raw: unknown): Result<UxReceipt> => {
     }
     if (exitCode.kind === 'err') return exitCode;
     if (outputSha256.kind === 'err') return outputSha256;
+    const rawReport = prop(co.value, 'journeys');
+    const report = rawReport === undefined ? undefined : decodeJourneyReport(rawReport);
+    if (report?.kind === 'err') return report;
+    const embedded = prop(co.value, 'interactions');
+    let interactions: CommandFact['interactions'];
+    if (embedded !== undefined) {
+      if (!objectValue(embedded) || typeof embedded.modelText !== 'string' || report) return err(label + ' invalid trace');
+      try {
+        const model = decodeInteractionModel(JSON.parse(embedded.modelText));
+        const receipt = decodeInteractionReceipt(embedded.receipt);
+        if (model.kind !== 'ok' || canonicalJson(model.value) !== canonicalJson(receipt.model) || receipt.trace === null) {
+          return err(label + ' trace does not match model');
+        }
+        interactions = { modelText: embedded.modelText, receipt };
+      } catch {
+        return err(label + ' invalid embedded interaction receipt');
+      }
+    }
+    const reportSha = prop(co.value, 'reportSha256');
+    const runnerSha = prop(co.value, 'runnerSha256');
+    const error = prop(co.value, 'error');
+    if ((report || interactions) && (typeof reportSha !== 'string' || typeof runnerSha !== 'string')) {
+      return err(`${label} missing journey digests`);
+    }
+    if (!report && !interactions && (reportSha !== undefined || runnerSha !== undefined)) {
+      return err(`${label} unexpected journey digests`);
+    }
+    if (error !== undefined && (typeof error !== 'string' || st.value !== 'tool-failure')) {
+      return err(`${label} unexpected command error`);
+    }
     return ok({
+      ...(interactions ? { interactions } : {}),
+      ...(report === undefined ? {} : { journeys: report.value }),
+      ...(typeof reportSha === 'string' ? { reportSha256: reportSha } : {}),
+      ...(typeof runnerSha === 'string' ? { runnerSha256: runnerSha } : {}),
+      ...(error === undefined ? {} : { error }),
       id: id.value,
       argv: argv.value,
       status: st.value,
@@ -1170,11 +1442,14 @@ export const decodeUxReceiptJson = (raw: unknown): Result<UxReceipt> => {
     schemaVersion: 'assay-receipt/1.0',
     producer: {
       name: '@canonflow/ux-assay',
-      version: '0.1.0',
+      version: UXASSAY_VERSION,
+      buildSha256: build,
+      nodeVersion: node,
       catalogSha256: catalogSha256.value
     },
     candidateHead: candidateHead.value,
     policySnapshot: {
+      waivers: waivers.value,
       policy: policy.value,
       policySha256: policySha256.value,
       pinnedReviewDate: pinnedReviewDate.value

@@ -1,0 +1,14 @@
+{
+  "UXAssay": [
+    {
+      "argv": ["npm", "run", "verify"],
+      "testCountPattern": "^# pass [1-9][0-9]*$",
+      "scope": "Compile and run the UXAssay regression suite"
+    },
+    {
+      "argv": ["node", "dist/tests/estate.js", "{output}/uxassay.json"],
+      "receipt": { "format": "playground" },
+      "scope": "Verify the workbench, required journeys and interaction traces and replay the external receipt"
+    }
+  ]
+}

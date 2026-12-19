@@ -1,22 +1,76 @@
 {
+  "$schema": "./schemas/policy.schema.json",
+  "requireBehavioralEvidence": true,
   "schemaVersion": "ux-assay-policy/1.0",
   "policyId": "cff-ux-strict",
   "contractPath": "ux/ux-contract.json",
   "composeGlobs": [],
-  "webHtmlGlobs": ["playground/*.html"],
-  "webCssGlobs": ["playground/*.css"],
-  "webScriptGlobs": ["playground/*.js"],
-  "a2uiGlobs": ["a2ui/*.a2ui.json"],
+  "webHtmlGlobs": [
+    "playground/*.html"
+  ],
+  "webCssGlobs": [
+    "playground/*.css"
+  ],
+  "webScriptGlobs": [
+    "playground/*.js"
+  ],
+  "a2uiGlobs": [
+    "a2ui/*.a2ui.json"
+  ],
   "requiredCommands": [
     {
       "id": "css-assay-playground",
       "argv": [
-        "/home/arun/Developer/CanonFlow-Assay/CssAssay/target/release/cssassay",
+        "cssassay",
         "check",
         "playground"
       ]
+    },
+    {
+      "id": "offline-workbench",
+      "argv": [
+        "node",
+        "dist/tests/browser.js"
+      ],
+      "journeys": {
+        "runner": "dist/tests/browser.js",
+        "cases": [
+          "no-script",
+          "keyboard",
+          "preview-export",
+          "export-recovery",
+          "theme-switch",
+          "restoration",
+          "storage-denial",
+          "forced-colors",
+          "layout-320-light",
+          "layout-320-dark",
+          "layout-599-light",
+          "layout-599-dark",
+          "layout-600-light",
+          "layout-600-dark",
+          "layout-840-light",
+          "layout-840-dark",
+          "layout-1023-light",
+          "layout-1023-dark",
+          "layout-1024-light",
+          "layout-1024-dark",
+          "layout-1440-light",
+          "layout-1440-dark",
+          "text-200"
+        ]
+      }
+    },
+    {
+      "id": "recovery-interactions",
+      "argv": ["node", "dist/tests/capture.js"],
+      "interactions": { "runner": "dist/tests/capture.js", "model": "workbench.ux.json" }
     }
   ],
-  "requireEmpiricalReleaseSignoff": false,
-  "requiredEmpiricalKinds": []
+  "requireEmpiricalReleaseSignoff": true,
+  "requiredEmpiricalKinds": [
+    "keyboard-happy-path",
+    "seq-study"
+  ],
+  "minimumStudyParticipants": 5
 }

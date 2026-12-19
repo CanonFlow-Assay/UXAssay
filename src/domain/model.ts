@@ -24,7 +24,7 @@ export type UniversalAxis =
 
 export type UxLayer = 'Flows' | 'Edge' | 'Tokens' | 'Load' | 'A2UI' | 'Source';
 
-export type DepthLevel = 'L2' | 'L3' | 'L4';
+export type DepthLevel = 'L1' | 'L2' | 'L3' | 'L4';
 
 export type Certainty = 'Deterministic' | 'Heuristic';
 
@@ -50,6 +50,7 @@ export interface RuleDefinition {
 }
 
 export interface KeyValueToken {
+  readonly origin?: { readonly path: string; readonly offset: number };
   readonly key: string;
   readonly value: string;
 }
@@ -181,15 +182,21 @@ export interface A2uiCatalogSpec {
 }
 
 export interface A2uiComponentNode {
+  readonly sourcePointer?: string;
   readonly id: string;
   readonly component: string;
   readonly childIds: readonly string[];
   readonly dataPaths: readonly string[];
   readonly accessibleLabel: string | null;
+  readonly labelPath?: string;
   readonly isPrimaryAction: boolean;
 }
 
 export interface A2uiStreamSpec {
+  readonly sourcePath?: string;
+  readonly sourcePointer?: string;
+  readonly earlierFrames?: readonly A2uiStreamSpec[];
+  readonly awaitingInitialData?: boolean;
   readonly id: string;
   readonly surfaceId: string;
   readonly catalogId: string;
@@ -235,9 +242,12 @@ export type SourceFileKind =
   | 'web-ts'
   | 'web-js'
   | 'a2ui-json'
+  | 'interaction-json'
+  | 'support'
   | 'contract-json';
 
 export interface ObservedSourceFile {
+  readonly offsets?: ReadonlyMap<string, number>;
   readonly path: string;
   readonly sha256: string;
   readonly kind: SourceFileKind;
@@ -248,20 +258,29 @@ export interface ObservedSourceFile {
 export interface RequiredCommandSpec {
   readonly id: string;
   readonly argv: readonly string[];
+  readonly interactions?: { readonly model: string; readonly runner: string };
+  readonly journeys?: {
+    readonly runner: string;
+    readonly cases: readonly string[];
+  };
 }
 
 export interface UxPolicy {
   readonly schemaVersion: 'ux-assay-policy/1.0';
+  readonly draft?: boolean;
+  readonly requireBehavioralEvidence?: boolean;
   readonly policyId: 'cff-ux-strict' | 'cff-ux-balanced';
   readonly contractPath: string;
   readonly composeGlobs: readonly string[];
   readonly webHtmlGlobs: readonly string[];
   readonly webCssGlobs: readonly string[];
   readonly webScriptGlobs: readonly string[];
+  readonly supportGlobs?: readonly string[];
   readonly a2uiGlobs: readonly string[];
   readonly requiredCommands: readonly RequiredCommandSpec[];
   readonly requireEmpiricalReleaseSignoff: boolean;
   readonly requiredEmpiricalKinds: readonly EmpiricalKind[];
+  readonly minimumStudyParticipants?: number;
 }
 
 export interface Finding {
@@ -288,12 +307,32 @@ export interface RuleOutcomeRecord {
   readonly detail: string;
 }
 
+export interface JourneyReport {
+  readonly schemaVersion: 'ux-journeys/1.0';
+  readonly producer: string;
+  readonly uiClosureSha256: string;
+  readonly runnerSha256: string;
+  readonly cases: readonly {
+    readonly id: string;
+    readonly status: 'passed' | 'failed' | 'skipped';
+    readonly detail: string;
+  }[];
+}
+
 export interface CommandFact {
   readonly id: string;
   readonly argv: readonly string[];
   readonly status: 'passed' | 'failed' | 'not-run' | 'tool-failure';
   readonly exitCode: number | null;
   readonly outputSha256: string | null;
+  readonly interactions?: {
+    readonly modelText: string;
+    readonly receipt: ReturnType<typeof import('./interactions.js').evaluateInteractions>;
+  };
+  readonly journeys?: JourneyReport;
+  readonly reportSha256?: string;
+  readonly runnerSha256?: string;
+  readonly error?: string;
 }
 
 export type EmpiricalKind =
@@ -303,6 +342,7 @@ export type EmpiricalKind =
   | 'seq-study';
 
 export interface EmpiricalAttestation {
+  readonly samples?: readonly StudySample[];
   readonly kind: EmpiricalKind;
   readonly uiClosureSha256: string;
   readonly reviewer: string;
@@ -313,6 +353,12 @@ export interface EmpiricalAttestation {
   readonly offlineDataLossCount: number;
 }
 
+export interface StudySample {
+  readonly participant: string;
+  readonly score: number;
+  readonly completed: boolean;
+}
+
 export interface ScopeFileDisposition {
   readonly path: string;
   readonly kind: SourceFileKind;
@@ -320,19 +366,32 @@ export interface ScopeFileDisposition {
   readonly byteLength: number;
 }
 
+export const UXASSAY_VERSION = '0.2.0-rc.3';
+
 export interface ProducerIdentity {
   readonly name: '@canonflow/ux-assay';
-  readonly version: '0.1.0';
+  readonly version: typeof UXASSAY_VERSION;
+  readonly buildSha256: string;
+  readonly nodeVersion: string;
   readonly catalogSha256: string;
 }
 
 export interface PolicySnapshotRecord {
+  readonly waivers: readonly WaiverGrant[];
   readonly policy: UxPolicy;
   readonly policySha256: string;
   readonly pinnedReviewDate: string;
 }
 
+export interface RuleCoverage {
+  readonly contrastPairCount: number;
+  readonly typographyRoleCount: number;
+  readonly catalogComponentCount: number;
+  readonly a2uiStreamCount: number;
+}
+
 export interface ScopeObservationRecord {
+  readonly coverage: RuleCoverage;
   readonly contractPath: string;
   readonly contractSha256: string;
   readonly uiClosureSha256: string;
@@ -398,32 +457,12 @@ export const exitCodeForVerdict = (tag: VerdictTag): number => {
   }
 };
 
-const mergeSorted = <T>(
-  left: readonly T[],
-  right: readonly T[],
-  compare: (a: T, b: T) => number
-): readonly T[] => {
-  if (left.length === 0) return right;
-  if (right.length === 0) return left;
-  const firstLeft = left.at(0);
-  const firstRight = right.at(0);
-  if (firstLeft === undefined) return right;
-  if (firstRight === undefined) return left;
-  if (compare(firstLeft, firstRight) <= 0) {
-    return [firstLeft, ...mergeSorted(left.slice(1), right, compare)];
-  }
-  return [firstRight, ...mergeSorted(left, right.slice(1), compare)];
-};
+// Evidence identities must not depend on the host's collation locale.
+export const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 
+// The runtime's stable sort operates on a private copy. Recursive merging
+// consumed one call frame and a new array for every item in a receipt.
 export const mergeSort = <T>(
   items: readonly T[],
   compare: (a: T, b: T) => number
-): readonly T[] => {
-  if (items.length <= 1) return items;
-  const mid = Math.floor(items.length / 2);
-  return mergeSorted(
-    mergeSort(items.slice(0, mid), compare),
-    mergeSort(items.slice(mid), compare),
-    compare
-  );
-};
+): readonly T[] => items.toSorted(compare);
